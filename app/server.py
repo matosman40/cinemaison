@@ -13,7 +13,9 @@ import urllib.request
 
 import core
 import discover
+import foryou
 import library
+import trakt
 import tv
 
 # facultatif : impose le mot de passe ; sinon il est créé à la première ouverture
@@ -104,6 +106,7 @@ def scheduler():
             cfg = core.config()
             core.monthly_report(cfg)
             tv.alerts(cfg)
+            trakt.sync_due()
             if due(cfg, core._load("last_auto.json", 0), time.time()):
                 if background(scheduled=True):
                     core._save("last_auto.json", time.time())
@@ -183,6 +186,10 @@ class Handler(BaseHTTPRequestHandler):
             q = {k: v[0] for k, v in parse_qs(url.query).items()}
             if url.path == "/api/family":
                 self.reply(200, library.family())
+            elif url.path == "/api/foryou":
+                self.reply(200, foryou.suggestions())
+            elif url.path == "/api/trakt":
+                self.reply(200, trakt.status())
             elif url.path == "/api/tv":
                 self.reply(200, tv.guide(q))
             elif url.path == "/api/sagas":
@@ -213,7 +220,7 @@ class Handler(BaseHTTPRequestHandler):
             elif url.path == "/api/genres":
                 self.reply(200, discover.genres(q.get("type", "")))
             elif url.path == "/api/search":
-                self.reply(200, core.search(q.get("q", "")))
+                self.reply(200, foryou.flag(core.search(q.get("q", ""))))
             elif url.path == "/api/where":
                 self.reply(200, core.where(q.get("type", ""), q.get("id", "0")))
             elif url.path == "/api/libraries":
@@ -313,6 +320,23 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, {"started": background()})
             elif self.path == "/api/delete":
                 self.reply(200, {"started": background(keys=set(body["keys"]))})
+            elif self.path == "/api/seen":
+                self.reply(200, foryou.mark(body.get("type"), body.get("id"), body.get("on", True)))
+            elif self.path == "/api/trakt/start":
+                self.reply(200, trakt.start())
+            elif self.path == "/api/trakt/poll":
+                result = trakt.poll()
+                if result["done"]:
+                    result.update(trakt.sync())
+                    library.forget_cache()
+                self.reply(200, result)
+            elif self.path == "/api/trakt/sync":
+                result = trakt.sync()
+                library.forget_cache()
+                self.reply(200, result)
+            elif self.path == "/api/trakt/disconnect":
+                library.forget_cache()
+                self.reply(200, trakt.disconnect())
             elif self.path == "/api/tv/favorites":
                 self.reply(200, tv.set_favorites(body.get("words"), body.get("hidden")))
             elif self.path == "/api/radarr/add":

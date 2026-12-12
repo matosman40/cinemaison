@@ -219,3 +219,7 @@ progress::-moz-progress-bar{background:var(--accent)}
 .apps{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
 .apps .app,#sheetBody .open{display:grid;place-items:center;min-height:64px;padding:0 10px;text-align:center;text-decoration:none;color:inherit;background:var(--surface);border-radius:16px;font-family:var(--display);font-weight:700}
 #sheetBody .open{min-height:48px;margin-top:10px;border:1px solid var(--line)}
+.code{font-family:var(--display);font-size:32px;font-weight:700;letter-spacing:.12em;text-align:center;user-select:all}
+#traktState .open{display:grid;place-items:center;min-height:48px;border-radius:14px;background:var(--accent);color:#1b1200;text-decoration:none;font-weight:700}
+#traktState button{margin-top:8px}
+.cover .seen{position:absolute;left:6px;top:6px;padding:2px 8px;border-radius:8px;background:rgba(0,0,0,.72);color:#fff;font-size:11px;font-weight:700}

@@ -154,6 +154,10 @@ def discover(q):
     minimum = float(q.get("min") or 0)
     out = [c for c in cards if not (minimum and (c["imdb"] or 0) < minimum)
            and not (c["owned"] and q.get("hide") == "1")]
+    import foryou                      # foryou s'appuie sur ce module
+    out = foryou.flag(out)
+    if q.get("unseen") == "1":
+        out = [c for c in out if not c["seen"]]
     if sort == "imdb":
         out.sort(key=lambda x: (x["imdb"] or 0, x["votes"]), reverse=True)
         more = len(out) > page * PAGE
@@ -199,7 +203,7 @@ def releases(q):
     key = (start, end, source, cfg["region"], tuple(cfg["providers"]), cfg["tmdb_key"])
     hit = _releases.get(key)
     if hit and time.time() - hit[0] < 1800:
-        return hit[1]
+        return flagged(hit[1])
 
     common = {"language": "fr-FR", "include_adult": "false", "sort_by": "popularity.desc"}
     movie = {**common, "region": cfg["region"], "release_date.gte": start, "release_date.lte": end}
@@ -228,4 +232,9 @@ def releases(q):
     series = present(cfg, "tv", series.get("results", []))[0]
     out = {"movies": films, "series": series, "rated": rated, "start": start, "end": end}
     _releases[key] = (time.time(), out)
-    return out
+    return flagged(out)
+
+
+def flagged(out):
+    import foryou                      # foryou s'appuie sur ce module
+    return {**out, "movies": foryou.flag(out["movies"]), "series": foryou.flag(out["series"])}

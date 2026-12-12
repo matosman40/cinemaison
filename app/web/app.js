@@ -126,8 +126,75 @@ async function openWhere(r) {
     block("Autres abonnements", d.other), block("Location", d.rent), block("Achat", d.buy),
     nothing ? el("p", {textContent: "Aucune offre référencée pour le moment."}) : "",
     r.type === "tv" ? el("p", {className: "mut", textContent: "Pour une série, l'offre peut varier selon la saison."}) : "",
-    r.type === "movie" && d.server === false && S.config.radarr_url ? addButton(r) : "");
+    r.type === "movie" && d.server === false && S.config.radarr_url ? addButton(r) : "",
+    seenButton(r));
 }
+function seenButton(r) {
+  const b = button(r.seen ? "Le proposer à nouveau" : "Déjà vu, ne plus proposer", "wide", guard(async () => {
+    await api("/api/seen", {type: r.type, id: r.id, on: !r.seen});
+    r.seen = !r.seen; closeSheet(); toast(r.seen ? "Ne sera plus proposé" : "Pourra être proposé");
+    if (tab === "where" && whereKind === "foryou") loadForYou();
+  }));
+  return b;
+}
+let whereKind = "foryou", fy = null, fyTicket = 0;
+function serverTile(r) {
+  return r.thumb ? {...r, poster: `/api/image?p=${encodeURIComponent(r.thumb)}&w=342&h=513`,
+    backdrop: `/api/image?p=${encodeURIComponent(r.thumb)}&w=640&h=360`} : r;
+}
+async function loadForYou() {
+  const ticket = ++fyTicket;
+  if (!fy) $("#fyRows").replaceChildren(el("div", {className: "rail"}, ...skeletons(4)));
+  try { fy = await api("/api/foryou"); }
+  catch (e) { return $("#fyRows").replaceChildren(empty(e.message)); }
+  if (ticket !== fyTicket) return;
+  $("#fyInfo").textContent = `Déjà vus : ${fy.seen.movies} film(s) et ${fy.seen.shows} série(s).` + (fy.error ? " " + fy.error : "");
+  $("#fyRandom").hidden = !fy.pick;
+  $("#fyRows").replaceChildren(...(fy.rows.length ? fy.rows.map(row => el("div", {}, el("h2", {textContent: row.title}),
+    el("div", {className: "rail"}, ...row.items.map(r => tile(serverTile(r)))))) : [empty("Pas encore de proposition. Active un abonnement ou regarde un premier film.")]));
+}
+$("#fyRandom").onclick = () => {
+  const pool = fy.rows.flatMap(r => r.items);
+  openWhere(serverTile(pool[Math.floor(Math.random() * pool.length)]));
+};
+document.querySelectorAll("#whereKind button").forEach(b => b.onclick = () => {
+  whereKind = b.dataset.v; segment($("#whereKind"), whereKind);
+  $("#forYou").hidden = whereKind !== "foryou"; $("#whereAll").hidden = whereKind !== "all";
+  if (whereKind === "foryou") loadForYou();
+});
+
+/* ---------- Trakt ---------- */
+let traktTimer = 0;
+async function traktStatus() {
+  try { traktShow(await api("/api/trakt")); } catch (e) { $("#traktState").textContent = e.message; }
+}
+function traktShow(d) {
+  $("#traktConnect").hidden = d.connected;
+  if (!d.connected) return $("#traktState").replaceChildren(d.error ? el("p", {className: "why", textContent: d.error}) : "");
+  $("#traktState").replaceChildren(
+    el("p", {textContent: `Connecté : ${d.movies} film(s) et ${d.shows} série(s) vus. Mis à jour le ${d.updated || "jamais"}.`}),
+    d.error ? el("p", {className: "why", textContent: d.error}) : "",
+    button("Synchroniser maintenant", "wide", guard(async () => traktShow(await api("/api/trakt/sync", {})))),
+    button("Déconnecter", "wide", guard(async () => traktShow(await api("/api/trakt/disconnect", {})))));
+}
+$("#traktConnect").onclick = guard(async () => {
+  clearTimeout(traktTimer);
+  if (!await save()) return;
+  const d = await api("/api/trakt/start", {});
+  $("#traktState").replaceChildren(el("p", {textContent: "Ouvre la page Trakt et saisis ce code :"}),
+    el("p", {className: "code", textContent: d.code}),
+    el("a", {className: "open", textContent: "Ouvrir Trakt", href: /^https:\/\//.test(d.url) ? d.url : "https://trakt.tv/activate", target: "_blank", rel: "noopener noreferrer"}),
+    el("p", {className: "mut", textContent: "En attente de ta validation…"}));
+  const wait = async () => {
+    try {
+      const result = await api("/api/trakt/poll", {});
+      if (!result.done) return void (traktTimer = setTimeout(wait, d.interval * 1000));
+      traktShow(result); toast("Trakt connecté");
+    } catch (e) { $("#traktState").replaceChildren(el("p", {className: "why", textContent: e.message})); }
+  };
+  traktTimer = setTimeout(wait, d.interval * 1000);
+});
+
 function addButton(r) {
   const b = button("Ajouter à Radarr", "wide pri", guard(async () => {
     if (!confirm(`Ajouter « ${r.title} » à Radarr et lancer sa recherche ?`)) return;
@@ -140,7 +207,8 @@ function addButton(r) {
 function tile(r) {
   const b = el("button", {type: "button", className: "tile"},
     el("div", {className: "cover"}, picture(r.poster, "", icon(r.type === "movie" ? "film" : "tv")), note(r),
-      r.owned ? el("span", {className: "owned", title: "Sur ton serveur"}, icon("check")) : ""),
+      r.owned ? el("span", {className: "owned", title: "Sur ton serveur"}, icon("check")) : "",
+      r.seen ? el("span", {className: "seen", textContent: "Vu"}) : ""),
     el("span", {className: "name", textContent: r.title}));
   b.onclick = () => openWhere(r);
   return b;
@@ -712,7 +780,8 @@ async function loadDiscover(more) {
   if (!more) $("#results").replaceChildren(...skeletons(9));
   $("#more").hidden = true; $("#dInfo").textContent = "";
   const query = new URLSearchParams({type: $("#dType").value, sort: $("#dSort").value, providers: $("#dPlatform").value,
-    genre: $("#dGenre").value, min: $("#dMin").value, year: $("#dYear").value, hide: $("#dHide").checked ? "1" : "0", page: dPage});
+    genre: $("#dGenre").value, min: $("#dMin").value, year: $("#dYear").value, hide: $("#dHide").checked ? "1" : "0",
+    unseen: $("#dUnseen").checked ? "1" : "0", page: dPage});
   let d;
   try { d = await api("/api/discover?" + query); }
   catch (e) { if (ticket === dRequest) $("#results").replaceChildren(empty(e.message)); return; }
@@ -746,7 +815,7 @@ async function initDiscover() {
   }
   loadDiscover();
 }
-document.querySelectorAll("#filters select, #dHide").forEach(f => f.onchange = () => {
+document.querySelectorAll("#filters select, #dHide, #dUnseen").forEach(f => f.onchange = () => {
   if (f.id === "dType") { $("#dGenre").value = ""; loadGenres(); }
   loadDiscover();
 });
@@ -990,8 +1059,8 @@ function open_(name) {
     scrollTo(0, 0);
   };
   document.startViewTransition ? document.startViewTransition(swap) : swap();
-  if (name === "settings") fillSettings();
-  if (name === "where") initDiscover();
+  if (name === "settings") { fillSettings(); traktStatus(); }
+  if (name === "where") { initDiscover(); if (whereKind === "foryou") loadForYou(); }
   if (name === "tv") loadTv();
   if (name === "films") libKind === "movies" ? lib || loadLibrary() : ser || loadSeries();
 }

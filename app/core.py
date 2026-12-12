@@ -25,7 +25,7 @@ BRANDS = {
     "Crunchyroll": {"crunchyroll"},
 }
 MY_PLATFORMS = ("Canal+", "Prime Video", "Apple TV+", "Paramount+", "OCS")   # pré-cochées
-SECRETS = ("plex_token", "radarr_key", "sonarr_key", "tmdb_key", "family_code")
+SECRETS = ("plex_token", "radarr_key", "sonarr_key", "tmdb_key", "family_code", "trakt_secret")
 
 DEFAULTS = {
     "plex_url": "", "plex_token": "",
@@ -55,6 +55,9 @@ DEFAULTS = {
     "radarr_profile": 0,         # ajout à Radarr : profil (0 = le premier)
     "radarr_root": "",           # et dossier (vide = le premier)
     "monthly_report": True,      # bilan mensuel par notification
+    "trakt_id": "",              # application Trakt personnelle
+    "trakt_secret": "",          # anciennes applications seulement
+    "trakt_clean": False,        # un film vu sur Trakt compte comme vu pour le nettoyage
     "tv_url": "",                # programme TV au format XMLTV (vide = XML TV Fr)
     "tv_alerts": True,           # rappel avant un programme favori
 }
@@ -553,7 +556,14 @@ class Scanner:
         self.notes = set()
         self.items = []
         self.history = None
+        self.seen_on_trakt = None
         self.since = _load("streaming.json", {})
+
+    def trakt_movies(self):
+        if self.seen_on_trakt is None:
+            import trakt                # trakt s'appuie sur ce module
+            self.seen_on_trakt = trakt.movies(self.cfg)
+        return self.seen_on_trakt
 
     def load_history(self):
         self.history = []
@@ -568,6 +578,10 @@ class Scanner:
         """Vrai si vu (par tous les comptes cochés) depuis assez longtemps."""
         if not self.cfg["rule_watched"]:
             return False
+        if self.cfg["trakt_clean"] and item.get("type") == "movie":
+            when = self.trakt_movies().get(str(guid(item, "tmdb")))
+            if when and time.time() - when >= self.cfg["watched_days"] * 86400:
+                return True
         if self.cfg["accounts"]:
             times = [h.get(str(item["ratingKey"])) for h in self.history]
             if not all(times):
@@ -817,6 +831,8 @@ class Scanner:
 
 
 def _scan(cfg):
+    import foryou                       # retient ce qui est vu avant qu'un fichier disparaisse
+    foryou.everything(cfg)
     complete_protections()
     scanner = Scanner(cfg)
     items = scanner.scan()

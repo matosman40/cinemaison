@@ -103,6 +103,14 @@ class Fake(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             return self.wfile.write(data)
+        if p.startswith("/trakt/sync/watched/"):
+            kind = "movie" if p.endswith("movies") else "show"
+            if q.get("page") != "1":
+                return self.send([])
+            number = 101 if kind == "movie" else 555
+            return self.send([{"last_watched_at": "2026-01-02T10:00:00.000Z", kind: {"ids": {"trakt": 1, "tmdb": number}}}])
+        if p.endswith("/recommendations"):
+            return self.send({"results": [{"id": 101, "title": "Déjà vu"}, {"id": 902, "title": "Proche"}]})
         if p.startswith("/tmdb/trending/"):
             return self.send({"results": []})
         if p == "/tmdb/discover/movie":
@@ -381,6 +389,38 @@ def main():
     found = library.sagas()
     assert [(s["name"], s["have"], s["total"]) for s in found] == [("Saga", 1, 2)], found
 
+    # Trakt : connexion par code, import, puis « Pour moi »
+    import trakt, foryou
+    trakt.API = trakt.AUTH = base + "/trakt"
+    core.save_config({"trakt_id": "abc"})
+    answers = [(200, {"device_code": "d", "user_code": "ABCD1234", "verification_url": "https://trakt.tv/activate"}),
+               (400, {"error": "authorization_pending"}),
+               (200, {"access_token": "t1", "refresh_token": "r1", "expires_in": 60}),
+               (200, {"access_token": "t2", "refresh_token": "r2", "expires_in": 604800})]
+    real = trakt.call
+    trakt.call = lambda url, body=None, **kw: answers.pop(0) if "/oauth/" in url else real(url, body, **kw)
+    assert trakt.start()["code"] == "ABCD1234"
+    assert trakt.poll() == {"done": False} and trakt.poll() == {"done": True}
+    got = trakt.sync()                       # jeton presque expiré : renouvelé avant la lecture
+    assert got["connected"] and got["movies"] == 1 and got["shows"] == 1, got
+    assert trakt.data()["tokens"]["refresh"] == "r2" and not answers
+    trakt.call = real
+    core.save_config({"trakt_clean": True})
+    cfg_now = core.config()
+    assert core.Scanner(cfg_now).watched({"type": "movie", "ratingKey": "1", "Guid": [{"id": "tmdb://101"}]})
+    core.save_config({"trakt_clean": False})
+    assert not core.Scanner(core.config()).watched({"type": "movie", "ratingKey": "1", "Guid": [{"id": "tmdb://101"}]})
+    picks = foryou.suggestions()
+    assert picks["seen"]["movies"] >= 1 and picks["seen"]["shows"] >= 1, picks["seen"]
+    offered = [(c["type"], c["id"]) for r in picks["rows"] for c in r["items"]]
+    assert ("movie", 101) not in offered and len(offered) == len(set(offered)), offered
+    foryou.mark("movie", 900, True)
+    assert foryou.flag([{"type": "movie", "id": 900}])[0]["seen"]
+    foryou.mark("movie", 900, False)
+    assert not foryou.flag([{"type": "movie", "id": 900}])[0]["seen"]
+    assert trakt.disconnect()["connected"] is False
+    core.save_config({"trakt_id": ""})
+
     # programme TV : familles de chaînes, thèmes, favoris et rappel
     import tv
     assert [tv.group_of(n) for n in ("Canal+", "Canal+ Sport 360", "Canal+ Docs", "beIN SPORTS 1", "Ciné+ Frisson",
@@ -545,7 +585,7 @@ def main():
     assert status("/api/family", headers=fam)[0] == 200
     assert status("/api/family/keep", {"id": "3", "name": "Léo"}, fam)[0] == 200
     assert "gardé par Léo" in core.protected()["movie:3"]
-    for path in ("/api/state", "/api/tv", "/api/library", "/api/diagnostic", "/api/series", "/api/reviews?k=1"):
+    for path in ("/api/state", "/api/foryou", "/api/trakt", "/api/tv", "/api/library", "/api/diagnostic", "/api/series", "/api/reviews?k=1"):
         assert status(path, headers=fam)[0] == 403, path
     for path in ("/api/config", "/api/library/delete", "/api/series/delete", "/api/version/delete",
                  "/api/protect", "/api/delete", "/api/scan", "/api/password"):

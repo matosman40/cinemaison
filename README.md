@@ -26,6 +26,26 @@ les chaînes. Avec les notifications réglées, un rappel arrive 30 minutes avan
 Le programme vient du service gratuit [XML TV Fr](https://xmltvfr.fr) (téléchargé au plus deux fois par
 jour). Une autre adresse XMLTV peut être saisie dans Réglages > Programme TV.
 
+## Pour moi : quoi regarder
+
+L'onglet **Découvrir > Pour moi** propose des films et séries pas encore vus : ceux du serveur jamais
+lancés, des titres proches de tes derniers visionnages et les mieux notés de tes abonnements.
+« Que regarder ce soir ? » en tire un au hasard. Sur chaque fiche, « Déjà vu, ne plus proposer » l'écarte.
+L'application retient ce qui a été vu, même après suppression du fichier.
+
+## Trakt
+
+1. Sur <https://developer.trakt.tv/apps>, connecte ton compte GitHub puis crée une application
+   (une application « Development » suffit, sans abonnement VIP ; adresse de redirection :
+   `urn:ietf:wg:oauth:2.0:oob`).
+2. Copie son **Client ID** dans Réglages > Trakt, puis **Connecter Trakt** et saisis le code affiché.
+
+Les films et séries vus sont importés toutes les 6 heures. Ils ne comptent pour le nettoyage que si
+l'option correspondante est activée.
+
+PlexNettoyeur utilise Trakt mais n'est ni approuvé ni certifié par Trakt. Confidentialité :
+l'historique est seulement lu, reste sur ton serveur et n'est transmis à personne.
+
 ## Supprimer des films JDownloader
 
 Les fichiers que Radarr ne suit pas sont protégés par défaut. Pour les supprimer : autorise-les depuis la

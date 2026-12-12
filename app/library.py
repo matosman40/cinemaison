@@ -6,6 +6,8 @@ import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 
 import core
+import foryou
+import trakt
 import discover
 
 
@@ -21,6 +23,7 @@ def collect(cfg):
     if cfg["accounts"]:
         scanner.load_history()
     radarr = scanner.radarr_index()          # une panne Radarr arrête tout
+    trakt_seen = trakt.movies(cfg)
     kept = core.kept_keys()
     waiting = {i["key"]: i for i in core.last_scan()["items"]}
     out = {}
@@ -64,6 +67,9 @@ def collect(cfg):
                 watched, last_view = bool(seen), max(seen, default=0)
             else:
                 watched, last_view = bool(m.get("viewCount")), m.get("lastViewedAt", 0)
+            on_trakt = trakt_seen.get(str(tmdb_id))
+            if on_trakt is not None:
+                watched, last_view = True, max(last_view, on_trakt)
 
             notes = (managed or {}).get("ratings", {})
             value = lambda name: notes.get(name, {}).get("value") or None
@@ -92,6 +98,7 @@ def collect(cfg):
                               waiting.get("movie:" + rk, {}).get("reasons", []) if " : " in r],
                 "kept": mine, "kids": core.for_kids(m), "blocked": blocked}
             out[rk] = (card, action)
+    foryou.remember({str(c["tmdbId"]): c["lastView"] for c, _ in out.values() if c["watched"] and c["tmdbId"]}, {})
     return scanner, out
 
 

@@ -100,6 +100,9 @@
 
 <section id="where" class="view" hidden>
   <header><h1>Découvrir</h1></header>
+  <div class="seg" id="whereKind"><button type="button" data-v="foryou" aria-pressed="true">Pour moi</button><button type="button" data-v="all" aria-pressed="false">Chercher</button></div>
+  <div id="forYou"><p class="mut" id="fyInfo" role="status"></p><button type="button" class="wide pri" id="fyRandom" hidden>Que regarder ce soir ?</button><div id="fyRows"></div></div>
+  <div id="whereAll" hidden>
   <form id="searchForm" class="search"><svg aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="query" enterkeyhint="search" placeholder="Titre ou acteur" aria-label="Chercher un titre"><button class="pri">Chercher</button></form>
   <div class="filters" id="filters">
     <select id="dType" aria-label="Type"><option value="movie">Films</option><option value="tv">Séries</option></select>
@@ -110,9 +113,11 @@
     <select id="dYear" aria-label="Année"><option value="">Toute année</option></select>
   </div>
   <label class="sw">Masquer ce que j'ai déjà<input type="checkbox" id="dHide" checked></label>
+  <label class="sw">Masquer ce que j'ai vu<input type="checkbox" id="dUnseen" checked></label>
   <p class="mut" id="dInfo"></p>
   <div class="grid" id="results"></div>
   <button class="wide" id="more" hidden>Voir plus</button>
+  </div>
   <p class="fine">Disponibilité : JustWatch, via TMDB. Information courtesy of IMDb (https://www.imdb.com). Used with permission.</p>
 </section>
 
@@ -196,6 +201,14 @@
   <details class="panel" id="addBox"><summary>Ajout de films dans Radarr</summary>
     <label class="f">Qualité</label><select name="radarr_profile"><option value="0">Premier profil de Radarr</option></select>
     <label class="f">Dossier</label><select name="radarr_root"><option value="">Premier dossier de Radarr</option></select>
+  </details>
+  <details class="panel" id="traktBox"><summary>Trakt (films et séries vus)</summary>
+    <label class="f">Client ID</label><input type="text" name="trakt_id" autocapitalize="off" spellcheck="false">
+    <label class="f">Client Secret (anciennes applications seulement)</label><input type="password" name="trakt_secret">
+    <label class="sw">Nettoyage : un film vu sur Trakt compte comme vu<input type="checkbox" name="trakt_clean"></label>
+    <p class="mut">Crée une application gratuite sur developer.trakt.tv/apps, copie son Client ID ici, puis touche Connecter.</p>
+    <button type="button" class="wide" id="traktConnect">Connecter Trakt</button>
+    <div id="traktState"></div>
   </details>
   <details class="panel"><summary>Programme TV</summary>
     <label class="sw">Rappel avant un favori (notification)<input type="checkbox" name="tv_alerts"></label>
