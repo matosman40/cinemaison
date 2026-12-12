@@ -1,0 +1,454 @@
+"use strict";
+const $ = s => document.querySelector(s);
+let S, selected = new Set(), filter = "all", tab = "home", detected = false, last = "", homeLoaded = false;
+
+function toast(text) {
+  $("#toast").textContent = text; $("#toast").hidden = false;
+  clearTimeout(toast.t); toast.t = setTimeout(() => $("#toast").hidden = true, 3500);
+}
+const guard = fn => async e => { e?.preventDefault(); try { await fn(e); } catch (err) { if (!err.silent) toast(err.message); } };
+function show(logged) { $("#login").hidden = logged; $("#app").hidden = $("#nav").hidden = !logged; }
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : {method: "POST",
+    headers: {"X-Requested-With": "plexnettoyeur"}, body: JSON.stringify(body)});
+  const d = await r.json();
+  if (r.status === 401) show(false);
+  if (!r.ok) throw Object.assign(new Error(d.error || r.status), {silent: r.status === 401 && path === "/api/state"});
+  return d;
+}
+// textContent partout : les titres ne sont jamais interprétés comme du HTML
+function el(tag, props = {}, ...kids) {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...kids);
+  return e;
+}
+const gb = n => (n / 1e9).toFixed(1).replace(".", ",") + " Go";
+const platforms = i => i.reasons.filter(r => r.startsWith("Disponible : ")).flatMap(r => r.slice(13).split(", "));
+const matches = i => filter === "all" || i.kind === filter || platforms(i).includes(filter.slice(2)) && filter.startsWith("p:") ||
+  i.reasons.some(r => filter === "vu" ? r === "Vu" : filter === "abo" && r.startsWith("Disponible"));
+
+const img = (path, w, h) => !path ? "" : path.startsWith("https://") ? path :
+  `/api/image?w=${w}&h=${h}&p=` + encodeURIComponent(path);
+const facts = i => [i.year, i.minutes ? i.minutes + " min" : "", i.rating ? "★ " + Number(i.rating).toFixed(1) : "",
+  ...(i.genres || [])].filter(Boolean).join(" · ");
+const whenText = i => !S.config.live || !S.config.auto ? "" : i.days_left ? `, supprimé dans ${i.days_left} j` : ", supprimé au prochain passage";
+
+function icon(name) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+  use.setAttribute("href", "#i-" + name); svg.append(use); svg.setAttribute("aria-hidden", "true");
+  return svg;
+}
+function picture(src, className, fallback) {
+  if (!src) return fallback || "";
+  const p = el("img", {src, alt: "", className, loading: "lazy"});
+  p.onerror = () => p.replaceWith(fallback || "");
+  return p;
+}
+const note = r => r.imdb ? el("span", {className: "score imdb", textContent: "IMDb " + r.imdb.toFixed(1)})
+  : r.tmdb ? el("span", {className: "score", textContent: "TMDB " + r.tmdb.toFixed(1)}) : "";
+const chip = text => el("span", {className: "tag", textContent: text});
+const empty = text => el("p", {className: "empty", textContent: text});
+const button = (label, className, onclick, name) => {
+  const b = el("button", {type: "button", className}, name ? icon(name) : "", label);
+  b.onclick = onclick;
+  return b;
+};
+
+function card(i) {
+  const kind = i.kind === "film" ? "film" : "tv";
+  const poster = el("div", {className: "thumb"}, picture(img(i.thumb, 200, 300), "", icon(kind)));
+  const pick = el("button", {className: "pick", ariaLabel: "Sélectionner " + i.title, ariaPressed: selected.has(i.key)}, icon("check"));
+  pick.onclick = e => { e.stopPropagation(); selected.has(i.key) ? selected.delete(i.key) : selected.add(i.key); render(); };
+  const row = el("article", {className: "row" + (selected.has(i.key) ? " sel" : ""), tabIndex: 0}, poster,
+    el("div", {className: "info"}, el("h3", {textContent: i.title}),
+      el("p", {className: "mut", textContent: gb(i.size) + whenText(i)}),
+      el("div", {className: "tags"}, ...i.reasons.map(r => chip(r.replace("Disponible : ", ""))))), pick);
+  row.onclick = () => openSheet(i);
+  row.onkeydown = e => { if (e.key === "Enter" && e.target === row) openSheet(i); };
+  return row;
+}
+
+function sheet(...nodes) {
+  $("#sheetBody").replaceChildren(...nodes);
+  if (!$("#sheet").open) $("#sheet").showModal();
+}
+function closeSheet() { $("#sheet").close(); }
+async function openSheet(i) {
+  sheet(el("div", {className: "art sk"}));
+  $("#sheet").scrollTop = 0;
+  let d;
+  try { d = await api("/api/details?k=" + encodeURIComponent(i.key)); }
+  catch (e) { return sheet(el("p", {textContent: e.message})); }
+  if (!$("#sheet").open) return;
+  const text = (t, cls = "") => t ? el("p", {textContent: t, className: cls}) : "";
+  const keep = el("button", {className: "wide", textContent: "Garder ce titre"});
+  keep.onclick = () => { closeSheet(); protect(i.key, i.title, true); };
+  const pick = el("button", {className: "wide pri", textContent: selected.has(i.key) ? "Retirer de la sélection" : "Sélectionner pour suppression"});
+  pick.onclick = () => { selected.has(i.key) ? selected.delete(i.key) : selected.add(i.key); closeSheet(); render(); };
+  const cast = d.cast.map(a => {
+    const face = a.photo ? el("img", {className: "face", loading: "lazy", alt: "", src: img(a.photo, 160, 160)}) : el("div", {className: "face"});
+    if (a.photo) face.onerror = () => face.replaceWith(el("div", {className: "face"}));
+    return el("div", {className: "actor"}, face, el("div", {textContent: a.name}), el("div", {className: "mut", textContent: a.role}));
+  });
+  const art = d.still || d.art || d.poster;
+  const keepShow = el("button", {className: "wide", textContent: "Garder toute la série"});
+  keepShow.onclick = () => { closeSheet(); protect("show:" + i.show_rk, d.name + " (série entière)", true); };
+  sheet(picture(img(art, 960, 540), "art", el("div", {className: "gap"})),
+    el("h2", {textContent: d.title}),
+    text([facts({...d, genres: d.genres}), d.certificate, d.studio].filter(Boolean).join(", "), "mut"),
+    ...d.reasons.map(r => el("span", {className: "tag", textContent: r})),
+    text(d.tagline, "mut"),
+    d.episode ? el("h3", {textContent: d.episode}) : "", text(d.episode_summary),
+    d.episode && d.summary ? el("h3", {textContent: "La série"}) : "",
+    text(d.summary || "Pas de résumé disponible."),
+    text(d.directors.length ? "Réalisation : " + d.directors.join(", ") : "", "mut"),
+    cast.length ? el("h3", {textContent: "Acteurs"}) : "", el("div", {className: "cast"}, ...cast),
+    text(gb(d.size) + whenText(i), "mut"), ...d.files.map(f => text(f, "mut")),
+    pick, keep, i.show_rk ? keepShow : "");
+}
+const dateText = r => r.date ? new Date(r.date + "T12:00:00").toLocaleDateString("fr-FR", {day: "numeric", month: "long", year: "numeric"}) : r.year;
+async function openWhere(r) {
+  const head = () => [picture(r.backdrop, "art", el("div", {className: "gap"})), el("h2", {textContent: r.title}),
+    el("p", {className: "mut", textContent: dateText(r)}), el("div", {className: "tags"}, note(r))];
+  sheet(...head(), el("p", {className: "mut", textContent: "Recherche des offres…"}));
+  $("#sheet").scrollTop = 0;
+  let d;
+  try { d = await api(`/api/where?type=${r.type}&id=${r.id}`); }
+  catch (e) { return sheet(...head(), el("p", {textContent: e.message}), el("p", {textContent: r.summary})); }
+  if (!$("#sheet").open) return;
+  const block = (label, list) => list.length ? el("div", {}, el("h4", {textContent: label}),
+    el("div", {className: "tags"}, ...list.map(chip))) : "";
+  const nothing = !(d.included.length || d.other.length || d.free.length || d.rent.length || d.buy.length);
+  sheet(...head(), el("p", {textContent: r.summary}),
+    el("p", {className: "server" + (d.server ? " yes" : ""), textContent: d.server === null ? "Serveur impossible à vérifier" : d.server ? "Déjà sur ton serveur" : "Pas trouvé sur ton serveur"}),
+    block("Inclus dans tes abonnements", d.included), block("Gratuit ou avec publicité", d.free),
+    block("Autres abonnements", d.other), block("Location", d.rent), block("Achat", d.buy),
+    nothing ? el("p", {textContent: "Aucune offre référencée pour le moment."}) : "",
+    r.type === "tv" ? el("p", {className: "mut", textContent: "Pour une série, l'offre peut varier selon la saison."}) : "");
+}
+function tile(r) {
+  const b = el("button", {type: "button", className: "tile"},
+    el("div", {className: "cover"}, picture(r.poster, "", icon(r.type === "movie" ? "film" : "tv")), note(r),
+      r.owned ? el("span", {className: "owned", title: "Sur ton serveur"}, icon("check")) : ""),
+    el("span", {className: "name", textContent: r.title}));
+  b.onclick = () => openWhere(r);
+  return b;
+}
+const skeletons = n => Array.from({length: n}, () => el("div", {className: "tile"}, el("div", {className: "cover sk"})));
+
+/* ---------- accueil : sorties du jour et de la semaine ---------- */
+let period = "week", source = "cinema", hTicket = 0;
+async function loadHome() {
+  const ticket = ++hTicket;
+  $("#homeMovies").replaceChildren(...skeletons(4));
+  $("#homeSeries").replaceChildren(...skeletons(4));
+  $("#seriesBlock").hidden = source !== "abos";
+  $("#hero").replaceChildren(el("div", {className: "hero sk"}));
+  let d;
+  try { d = await api(`/api/releases?period=${period}&source=${source}`); }
+  catch (e) {
+    if (ticket !== hTicket) return;
+    $("#hero").replaceChildren(); $("#seriesBlock").hidden = true;
+    return $("#homeMovies").replaceChildren(empty(e.message));
+  }
+  if (ticket !== hTicket) return;
+  const when = period === "day" ? "aujourd'hui" : "ces 7 derniers jours";
+  const best = [...d.movies, ...d.series].find(r => r.backdrop);
+  if (best) {
+    const h = el("button", {type: "button", className: "hero"}, picture(best.backdrop, ""),
+      el("div", {className: "over"}, el("h2", {textContent: best.title}), note(best)));
+    h.onclick = () => openWhere(best);
+    $("#hero").replaceChildren(h);
+  } else $("#hero").replaceChildren();
+  $("#homeMovies").replaceChildren(...(d.movies.length ? d.movies.map(tile) : [empty("Aucun film sorti " + when + ".")]));
+  $("#homeSeries").replaceChildren(...(d.series.length ? d.series.map(tile) : [empty("Aucun nouvel épisode " + when + ".")]));
+}
+function segment(box, value) {
+  box.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === value));
+}
+document.querySelectorAll("#period button").forEach(b => b.onclick = () => { period = b.dataset.v; segment($("#period"), period); loadHome(); });
+document.querySelectorAll("#source button").forEach(b => b.onclick = () => { source = b.dataset.v; segment($("#source"), source); loadHome(); });
+document.querySelectorAll("#cleanSeg button").forEach(b => b.onclick = () => {
+  segment($("#cleanSeg"), b.dataset.v);
+  for (const id of ["candidates", "kept", "journal"]) $("#" + id).hidden = id !== b.dataset.v;
+  $("#actions").classList.toggle("off", b.dataset.v !== "candidates");
+});
+
+let dPage = 1, dRequest = 0, dReady = false;
+async function loadDiscover(more) {
+  const ticket = ++dRequest;           // seule la dernière demande s'affiche
+  dPage = more ? dPage + 1 : 1;
+  if (!more) $("#results").replaceChildren(...skeletons(9));
+  $("#more").hidden = true; $("#dInfo").textContent = "";
+  const query = new URLSearchParams({type: $("#dType").value, sort: $("#dSort").value, providers: $("#dPlatform").value,
+    genre: $("#dGenre").value, min: $("#dMin").value, year: $("#dYear").value, hide: $("#dHide").checked ? "1" : "0", page: dPage});
+  let d;
+  try { d = await api("/api/discover?" + query); }
+  catch (e) { if (ticket === dRequest) $("#results").replaceChildren(empty(e.message)); return; }
+  if (ticket !== dRequest) return;
+  const rows = d.items.map(tile);
+  if (more) $("#results").append(...rows);
+  else $("#results").replaceChildren(...(rows.length ? rows : [empty("Aucun titre avec ces filtres. Élargis la note, l'année ou la plateforme.")]));
+  $("#more").hidden = !d.more;
+  $("#dInfo").textContent = !d.rated ? "Notes IMDb indisponibles pour le moment."
+    : $("#dSort").value === "imdb" ? "Classement IMDb établi parmi les 100 titres les mieux notés sur TMDB." : "";
+}
+async function loadGenres() {
+  try {
+    const list = await api("/api/genres?type=" + $("#dType").value);
+    $("#dGenre").replaceChildren(el("option", {value: "", textContent: "Tout genre"}),
+      ...list.map(g => el("option", {value: g.id, textContent: g.name})));
+  } catch (e) { /* le filtre reste sur « tous » */ }
+}
+async function initDiscover() {
+  if (!dReady) {
+    dReady = true;
+    for (let y = new Date().getFullYear(); y >= 1980; y -= y > 2020 ? 1 : 10)
+      $("#dYear").append(el("option", {value: y, textContent: "Depuis " + y}));
+    loadGenres();
+    try {
+      const list = await api("/api/providers");
+      const brands = [...new Set(list.map(p => p.brand).filter(Boolean))];
+      $("#dPlatform").append(...brands.map(b => el("option", {textContent: b,
+        value: list.filter(p => p.brand === b).map(p => p.id).join(",")})));
+    } catch (e) { dReady = false; }
+  }
+  loadDiscover();
+}
+document.querySelectorAll("#filters select, #dHide").forEach(f => f.onchange = () => {
+  if (f.id === "dType") { $("#dGenre").value = ""; loadGenres(); }
+  loadDiscover();
+});
+$("#more").onclick = guard(() => loadDiscover(true));
+$("#searchForm").onsubmit = guard(async () => {
+  $("#query").blur();
+  if (!$("#query").value.trim()) return loadDiscover();
+  const ticket = ++dRequest;
+  $("#more").hidden = true; $("#dInfo").textContent = "Résultats de la recherche (vide le champ puis OK pour revenir).";
+  const list = await api("/api/search?q=" + encodeURIComponent($("#query").value));
+  if (ticket !== dRequest) return;
+  $("#results").replaceChildren(...(list.length ? list.map(tile) : [empty("Aucun résultat. Vérifie l'orthographe du titre.")]));
+});
+async function browse(app, path) {
+  const d = await api(`/api/folders?app=${app}&path=` + encodeURIComponent(path));
+  const go = (label, target) => { const b = el("button", {type: "button", className: "wide", textContent: label}); b.onclick = guard(() => browse(app, target)); return b; };
+  const use = el("button", {className: "wide pri", textContent: "Choisir " + (path || "/")});
+  use.onclick = () => { $("#bin-" + app).value = path; closeSheet(); toast("Pense à enregistrer"); };
+  sheet(el("div", {className: "gap"}), el("h3", {textContent: "Dossiers vus par " + app}), path ? use : "",
+    d.parent !== undefined && d.parent !== null && path ? go("Remonter", d.parent) : "",
+    ...d.folders.map(f => go(f.name, f.path)));
+}
+
+function render() {
+  const c = S.config, items = S.scan.items, visible = items.filter(matches);
+  const found = [...new Set(items.flatMap(platforms))].sort();
+  if (filter.startsWith("p:") && !found.includes(filter.slice(2))) setFilter("all");
+  $("#platformChips").replaceChildren(...found.map(name => {
+    const b = el("button", {textContent: name, ariaPressed: filter === "p:" + name});
+    b.onclick = () => { setFilter("p:" + name); render(); };
+    return b;
+  }));
+  $("#mode").textContent = c.live ? "Suppression active" : "Simulation";
+  $("#mode").className = "pill" + (c.live ? " live" : "");
+  selected = new Set([...selected].filter(k => items.some(i => i.key === k)));
+  $("#total").textContent = gb(items.reduce((a, i) => a + i.size, 0));
+  $("#summary").textContent = S.busy ? "Analyse en cours…" : `récupérables sur ${items.length} titre(s)`;
+  $("#freeUp").hidden = !items.length;
+  $("#freeSize").textContent = `${gb(items.reduce((a, i) => a + i.size, 0))} à libérer`;
+  $("#next").textContent = (S.scan.time ? "Dernière analyse : " + S.scan.time : "Aucune analyse pour l'instant")
+    + (c.auto ? `, puis toutes les ${c.auto_hours} h` : "");
+  $("#scan").disabled = S.busy;
+  $("#setup").hidden = !!c.plex_token;
+  $("#items").replaceChildren(...(visible.length ? visible.map(card) : [empty("Rien à supprimer pour le moment.")]));
+  $("#notesBox").hidden = !S.scan.notes.length;
+  $("#notesTitle").textContent = `${S.scan.notes.length} remarque(s)`;
+  $("#notes").replaceChildren(...S.scan.notes.map(n => el("div", {textContent: n})));
+  $("#actions").hidden = !items.length;
+  const size = items.filter(i => selected.has(i.key)).reduce((a, i) => a + i.size, 0);
+  $("#del").disabled = S.busy || !selected.size;
+  $("#del").textContent = selected.size ? `Supprimer ${selected.size} (${gb(size)})` : "Supprimer";
+  const kept = Object.entries(S.protected);
+  $("#keptList").replaceChildren(...(kept.length ? kept.map(([k, t]) => {
+    const b = el("button", {textContent: "Retirer la protection", className: "wide"});
+    b.onclick = () => protect(k, t, false);
+    return el("div", {className: "panel"}, el("b", {textContent: t || k}), b);
+  }) : [empty("Aucun titre protégé. Ouvre une fiche et touche « Garder ».")]));
+  $("#log").textContent = S.log.slice().reverse().join("\n") || "Le journal est vide.";
+}
+
+async function refresh() {
+  S = await api("/api/state");
+  show(true);
+  const now = JSON.stringify(S);
+  if (now !== last) { last = now; render(); }
+  $("#setupHint").hidden = true;
+  const ready = S.config.tmdb_key + "|" + S.config.providers;
+  if (ready !== homeLoaded) { homeLoaded = ready; $("#setupHome").hidden = !!S.config.tmdb_key; loadHome(); }
+  if (!S.config.plex_token && !detected) { detected = true; detect(false); }
+}
+async function detect(loud) {
+  const d = await api("/api/detect", {});
+  if (d.found.length) { toast("Relié : " + d.found.join(", ")); await refresh(); await fillSettings(); }
+  else if (loud) toast("Rien de nouveau détecté, saisis les champs à la main.");
+}
+async function protect(key, title, on) {
+  await api("/api/protect", {key, title, on});
+  if (on) { S.scan.items = S.scan.items.filter(i => i.key !== key && "show:" + i.show_rk !== key); toast("Protégé : " + title); }
+  else await api("/api/scan", {});
+  last = "";
+  await refresh();
+}
+
+function checklist(box, list, field) {
+  const chosen = new Set(S.config[field]);
+  box.replaceChildren(...list.slice().sort((a, b) => chosen.has(b.id) - chosen.has(a.id)).map(p =>
+    el("label", {className: "sw"}, p.name, el("input", {type: "checkbox", checked: chosen.has(p.id), value: p.id}))));
+}
+async function fillSettings() {
+  for (const input of $("#form").elements) {
+    if (!input.name) continue;
+    if (input.type === "checkbox") input.checked = S.config[input.name];
+    else input.value = S.config[input.name];
+  }
+  if (!S.config.plex_token || !S.config.tmdb_key) $("#conn").open = true;     // sans refermer les résultats du test
+  loadLibraries(); loadBins(); loadPlatforms();
+  const box = $("#accounts");
+  box.replaceChildren(el("div", {className: "mut", textContent: "Chargement…"}));
+  try { checklist(box, await api("/api/accounts"), "accounts"); }
+  catch (e) { box.replaceChildren(el("div", {className: "mut", textContent: "Disponible après la connexion."})); }
+}
+let subs = null;           // identifiants cochés ; null tant que la liste n'est pas chargée
+async function loadPlatforms() {
+  subs = null;
+  $("#providers").replaceChildren();
+  $("#brands").replaceChildren(el("p", {className: "mut", textContent: "Chargement…"}));
+  let list;
+  try { list = await api("/api/providers"); }
+  catch (e) { return $("#brands").replaceChildren(el("p", {className: "mut", textContent: "Saisis la clé TMDB dans Connexions, puis enregistre."})); }
+  subs = new Set(S.config.providers);
+  drawPlatforms(list);
+}
+function drawPlatforms(list) {
+  const toggle = (label, ids) => {
+    const input = el("input", {type: "checkbox", checked: ids.some(id => subs.has(id))});
+    input.onchange = () => { ids.forEach(id => input.checked ? subs.add(id) : subs.delete(id)); drawPlatforms(list); };
+    return el("label", {className: "sw"}, label, input);
+  };
+  const names = ["Canal+", "Prime Video", "Netflix", "Disney+", "Apple TV+", "Paramount+", "Max", "OCS", "Crunchyroll"];
+  $("#brands").replaceChildren(...names.map(n => [n, list.filter(p => p.brand === n).map(p => p.id)])
+    .filter(([, ids]) => ids.length).map(([n, ids]) => toggle(n, ids)));
+  $("#providers").replaceChildren(...list.filter(p => !p.brand).map(p => toggle(p.name, [p.id])));
+  $("#filter").dispatchEvent(new Event("input"));
+}
+async function loadLibraries() {
+  const box = $("#libraries");
+  try {
+    const list = await api("/api/libraries");
+    box.replaceChildren(...list.map(l => el("label", {className: "sw"},
+      el("span", {}, l.name, el("div", {className: "mut", textContent: l.folders.join(", ")})),
+      el("input", {type: "checkbox", value: l.id, checked: !S.config.skip_libraries.includes(l.id)}))));
+  } catch (e) { box.replaceChildren(el("div", {className: "mut", textContent: "Disponible après la connexion."})); }
+}
+async function loadBins() {
+  for (const app of ["radarr", "sonarr"]) {
+    const input = $("#bin-" + app);
+    delete input.dataset.initial; input.value = ""; input.disabled = true;
+    try { input.value = input.dataset.initial = (await api("/api/recycle?app=" + app)).path; input.disabled = false; }
+    catch (e) { input.placeholder = "Disponible après la connexion"; }
+  }
+}
+async function save() {
+  const body = {};
+  for (const input of $("#form").elements)
+    if (input.name) body[input.name] = input.type === "checkbox" ? input.checked : input.value;
+  // liste non chargée : on conserve le choix enregistré
+  const boxes = [...document.querySelectorAll("#accounts input")];
+  if (boxes.length) body.accounts = boxes.filter(b => b.checked).map(b => +b.value);
+  if (subs) body.providers = [...subs];
+  if (body.live && !S.config.live && !confirm("Activer la suppression réelle des fichiers ?")) return false;
+  const libs = [...document.querySelectorAll("#libraries input")];
+  if (libs.length) body.skip_libraries = libs.filter(b => !b.checked).map(b => +b.value);
+  await api("/api/config", body);
+  for (const app of ["radarr", "sonarr"]) {
+    const input = $("#bin-" + app);
+    if (input.dataset.initial !== undefined && input.value !== input.dataset.initial)
+      await api("/api/recycle", {app, path: input.value});
+  }
+  await refresh(); await fillSettings();
+  return true;
+}
+
+let firstTime = false;
+$("#loginForm").onsubmit = guard(async () => {
+  await api(firstTime ? "/api/setup" : "/api/login", {password: $("#pw").value});
+  $("#pw").value = ""; firstTime = false; await refresh();
+});
+async function start() {
+  firstTime = (await api("/api/session")).setup;
+  $("#setupHint").hidden = !firstTime;
+  $("#loginBtn").textContent = firstTime ? "Créer le mot de passe" : "Se connecter";
+  if (firstTime) show(false); else await refresh();
+}
+$("#close").onclick = closeSheet;
+$("#sheet").onclick = e => { if (e.target.id === "sheet") closeSheet(); };
+$("#freeUp").onclick = () => open_("clean");
+$("#setupHome button").onclick = () => open_("settings");
+document.querySelectorAll("[data-browse]").forEach(b => b.onclick = guard(() => browse(b.dataset.browse, $("#bin-" + b.dataset.browse).value)));
+$("#test").onclick = guard(async () => {
+  if (!await save()) return;
+  const list = await api("/api/test", {});
+  $("#status").replaceChildren(...list.map(t => el("p", {className: "server" + (t.ok ? " yes" : " no"), textContent: `${t.name} : ${t.info}`})));
+});
+$("#changePw").onclick = guard(async () => {
+  await api("/api/password", {old: $("#oldPw").value, new: $("#newPw").value});
+  $("#oldPw").value = $("#newPw").value = ""; toast("Mot de passe changé");
+});
+$("#form").onsubmit = guard(async () => { if (await save()) toast("Enregistré"); });
+$("#detect").onclick = guard(() => detect(true));
+$("#ntfyNew").onclick = () => {
+  const code = [...crypto.getRandomValues(new Uint8Array(10))].map(b => b.toString(36)).join("");
+  $("[name=ntfy_url]").value = "https://ntfy.sh/nettoyeur-" + code;
+};
+$("#ntfyTest").onclick = guard(async () => {
+  if (await save()) toast((await api("/api/notify-test", {})).ok ? "Notification envoyée" : "Échec, vérifie l'adresse");
+});
+$("#filter").oninput = e => {
+  for (const l of $("#providers").children) l.hidden = !l.textContent.toLowerCase().includes(e.target.value.toLowerCase());
+};
+function open_(name) {
+  const swap = () => {
+    tab = name;
+    document.querySelectorAll("nav button").forEach(x => x.setAttribute("aria-current", x.dataset.tab === name ? "page" : "false"));
+    document.querySelectorAll(".view").forEach(s => s.hidden = s.id !== name);
+    scrollTo(0, 0);
+  };
+  document.startViewTransition ? document.startViewTransition(swap) : swap();
+  if (name === "settings") fillSettings();
+  if (name === "where") initDiscover();
+}
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => open_(b.dataset.tab));
+$("#goSettings").onclick = () => open_("settings");
+function setFilter(value) {
+  filter = value;
+  selected.clear();          // jamais de sélection invisible
+  document.querySelectorAll("#chips [data-f]").forEach(x => x.setAttribute("aria-pressed", x.dataset.f === value));
+}
+document.querySelectorAll("#chips [data-f]").forEach(b => b.onclick = () => { setFilter(b.dataset.f); render(); });
+$("#scan").onclick = guard(async () => { await api("/api/scan", {}); toast("Analyse lancée"); setTimeout(refresh, 500); });
+$("#all").onclick = () => {
+  const keys = S.scan.items.filter(matches).map(i => i.key);
+  selected = keys.every(k => selected.has(k)) ? new Set() : new Set(keys);
+  render();
+};
+$("#del").onclick = guard(async () => {
+  const limit = selected.size > S.config.max_delete ? ` (${S.config.max_delete} au maximum par passage)` : "";
+  if (!confirm(limit + (S.config.live ? `Supprimer définitivement ${selected.size} titre(s) ?` : `Simuler la suppression de ${selected.size} titre(s) ?`))) return;
+  if (!(await api("/api/delete", {keys: [...selected]})).started) return toast("Une analyse est en cours, réessaie dans un instant");
+  toast(S.config.live ? "Suppression lancée" : "Simulation lancée, voir le Journal");
+  selected.clear(); last = ""; setTimeout(refresh, 500);
+});
+start().catch(e => { if (!e.silent) toast(e.message); });
+// suit les analyses automatiques sans recharger la page
+setInterval(() => { if (!$("#app").hidden && !document.hidden) refresh().catch(() => {}); }, 4000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh().catch(() => {}); });

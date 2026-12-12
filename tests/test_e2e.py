@@ -106,6 +106,10 @@ class Fake(BaseHTTPRequestHandler):
             return self.send({"total_pages": 1, "results": [
                 {"id": 102, "title": "SurCanal", "release_date": "2020-01-01"},
                 {"id": 900, "title": "Mieux", "release_date": "2024-05-02"}]})
+        if p == "/tmdb/discover/tv":
+            return self.send({"total_pages": 1, "results": [{"id": 901, "name": "Episode"}]})
+        if p.endswith("/api/v3/filesystem"):
+            return self.send({"parent": "/", "directories": [{"name": "corbeille", "path": "/data/corbeille/"}]})
         if p.endswith("/external_ids"):
             return self.send({"imdb_id": "tt1" if "/102/" in p else "tt2"})
         if p == "/accounts":
@@ -215,6 +219,15 @@ def main():
     assert [x["title"] for x in discover.discover({"hide": "1"})["items"]] == ["Mieux"]
     assert [x["title"] for x in discover.discover({"min": "7"})["items"]] == ["Mieux"]
 
+    # sorties : cinéma sans séries, abonnements avec nouveaux épisodes
+    r = discover.releases({"period": "week", "source": "cinema"})
+    assert [m["title"] for m in r["movies"]] == ["SurCanal", "Mieux"] and r["series"] == [], r
+    r = discover.releases({"period": "day", "source": "abos"})
+    assert r["start"] == r["end"] and [x["title"] for x in r["series"]] == ["Episode"], r
+    assert r["movies"][1]["imdb"] == 8.4
+
+    assert core.folders("radarr", "/data")["folders"][0]["name"] == "corbeille"
+
     # fiche détaillée
     core.save_config({"live": False})
     core.set_protected("movie:2", "SurCanal", False)
@@ -309,6 +322,10 @@ def main():
         except urllib.error.HTTPError as e:
             return e.code, e.headers
 
+    for name in ("/", "/app.js", "/app.css", "/font.woff2"):
+        assert status(name)[0] == 200, name
+    assert "default-src 'self'" in status("/")[1]["Content-Security-Policy"]
+    assert status("/api/releases")[0] == 401
     assert status("/api/state")[0] == 401
     assert status("/api/setup", {"password": "123"})[0] == 500, "mot de passe trop court"
     assert status("/api/setup", {"password": "secret"})[0] == 200

@@ -18,6 +18,7 @@ POOL_PAGES = 5          # le tri par note IMDb porte sur les 100 titres les mieu
 _db_lock = threading.Lock()
 _ids = {}               # (type, id TMDB) -> (id IMDb, id TVDB)
 _owned = {}
+_releases = {}
 
 
 def db_path():
@@ -149,28 +150,71 @@ def discover(q):
         data = fetch(page)
         results, total_pages = data.get("results", []), data.get("total_pages", 1)
 
-    with ThreadPoolExecutor(8) as pool:
-        ids = list(pool.map(lambda r: external_ids(cfg, kind, r["id"]), results))
-    notes = ratings([i for i, _ in ids if i])
-    have = owned(cfg, kind)
+    cards, rated = present(cfg, kind, results)
     minimum = float(q.get("min") or 0)
-
-    out = []
-    for r, (imdb_id, tvdb_id) in zip(results, ids):
-        rating, votes = notes.get(imdb_id, (None, 0))
-        mine = ("tmdb", r["id"]) in have or bool(tvdb_id) and ("tvdb", tvdb_id) in have
-        if (minimum and (rating or 0) < minimum) or (mine and q.get("hide") == "1"):
-            continue
-        poster = r.get("poster_path")
-        out.append({"type": kind, "id": r["id"], "title": r.get("title") or r.get("name", ""),
-                    "date": r.get("release_date") or r.get("first_air_date") or "",
-                    "year": (r.get("release_date") or r.get("first_air_date") or "")[:4],
-                    "summary": r.get("overview", ""), "imdb": rating, "votes": votes, "owned": mine,
-                    "poster": "https://image.tmdb.org/t/p/w185" + poster if poster else ""})
+    out = [c for c in cards if not (minimum and (c["imdb"] or 0) < minimum)
+           and not (c["owned"] and q.get("hide") == "1")]
     if sort == "imdb":
         out.sort(key=lambda x: (x["imdb"] or 0, x["votes"]), reverse=True)
         more = len(out) > page * PAGE
         out = out[(page - 1) * PAGE:page * PAGE]
     else:
         more = page < min(total_pages, 500)
-    return {"items": out, "more": more, "rated": bool(notes) or not results}
+    return {"items": out, "more": more, "rated": rated}
+
+
+def present(cfg, kind, results):
+    """Fiches courtes : note IMDb (à défaut TMDB), affiche, présence sur le serveur."""
+    with ThreadPoolExecutor(8) as pool:
+        ids = list(pool.map(lambda r: external_ids(cfg, kind, r["id"]), results))
+    notes = ratings([i for i, _ in ids if i])
+    have = owned(cfg, kind)
+    image = "https://image.tmdb.org/t/p/"
+    cards = []
+    for r, (imdb_id, tvdb_id) in zip(results, ids):
+        rating, votes = notes.get(imdb_id, (None, 0))
+        date = r.get("release_date") or r.get("first_air_date") or ""
+        cards.append({
+            "type": kind, "id": r["id"], "title": r.get("title") or r.get("name", ""),
+            "date": date, "year": date[:4], "summary": r.get("overview", ""),
+            "imdb": rating, "votes": votes,
+            "tmdb": r.get("vote_average") if r.get("vote_count", 0) >= 10 else None,
+            "owned": ("tmdb", r["id"]) in have or bool(tvdb_id) and ("tvdb", tvdb_id) in have,
+            "poster": image + "w342" + r["poster_path"] if r.get("poster_path") else "",
+            "backdrop": image + "w780" + r["backdrop_path"] if r.get("backdrop_path") else ""})
+    return cards, bool(notes) or not results
+
+
+def releases(q):
+    """Sorties du jour ou des 7 derniers jours : cinéma, VOD ou abonnements."""
+    cfg = core.config()
+    if not cfg["tmdb_key"]:
+        raise RuntimeError("Saisis la clé TMDB dans les réglages.")
+    days = 1 if q.get("period") == "day" else 7
+    source = q.get("source") if q.get("source") in ("cinema", "vod", "abos") else "cinema"
+    today = datetime.date.today()
+    start, end = (today - datetime.timedelta(days - 1)).isoformat(), today.isoformat()
+    key = (start, end, source, cfg["region"], tuple(cfg["providers"]), cfg["tmdb_key"])
+    hit = _releases.get(key)
+    if hit and time.time() - hit[0] < 1800:
+        return hit[1]
+
+    common = {"language": "fr-FR", "include_adult": "false", "sort_by": "popularity.desc"}
+    subscribed = {"watch_region": cfg["region"], "with_watch_monetization_types": "flatrate",
+                  "with_watch_providers": "|".join(map(str, cfg["providers"]))}
+    movie = {**common, "region": cfg["region"], "release_date.gte": start, "release_date.lte": end}
+    if source == "abos":
+        if not cfg["providers"]:
+            raise RuntimeError("Active au moins un abonnement dans les réglages.")
+        movie.update(subscribed)
+    else:
+        movie["with_release_type"] = "2|3" if source == "cinema" else "4"
+    films, rated = present(cfg, "movie", core.tmdb(cfg, "/discover/movie", **movie).get("results", []))
+    series = []
+    if source == "abos":                       # séries ayant diffusé un épisode sur la période
+        data = core.tmdb(cfg, "/discover/tv", **common, **subscribed, timezone="Europe/Paris",
+                         **{"air_date.gte": start, "air_date.lte": end})
+        series = present(cfg, "tv", data.get("results", []))[0]
+    out = {"movies": films, "series": series, "rated": rated, "start": start, "end": end}
+    _releases[key] = (time.time(), out)
+    return out

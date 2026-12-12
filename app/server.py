@@ -20,7 +20,11 @@ if ENV_PASSWORD == "change-moi":
     ENV_PASSWORD = ""
 PORT = int(os.environ.get("PORT", "8787"))
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
-PUBLIC = {"/icon.png": "image/png", "/manifest.json": "application/manifest+json"}
+PUBLIC = {"/icon.png": "image/png", "/manifest.json": "application/manifest+json",
+          "/app.css": "text/css", "/app.js": "text/javascript", "/font.woff2": "font/woff2"}
+# aucune ressource externe en dehors des images
+CSP = ("default-src 'self'; img-src 'self' https: data:; object-src 'none'; "
+       "base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 # nom propre à l'application : les cookies sont partagés par tous les ports du serveur
 COOKIE = "pn_session"
 login_lock = threading.Lock()      # un seul essai de mot de passe à la fois
@@ -113,6 +117,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", cache)
         self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Content-Security-Policy", CSP)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         for name, value in extra:
@@ -162,6 +167,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.image(q.get("p", ""), size("w", 160), size("h", 240))
             elif url.path == "/api/details":
                 self.reply(200, core.details(q.get("k", "")))
+            elif url.path == "/api/releases":
+                self.reply(200, discover.releases(q))
             elif url.path == "/api/discover":
                 self.reply(200, discover.discover(q))
             elif url.path == "/api/genres":

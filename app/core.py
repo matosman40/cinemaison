@@ -178,8 +178,8 @@ class Arr:
     def __init__(self, url, key):
         self.url, self.key = url, key
 
-    def call(self, method, path, body=None, **params):
-        return request(method, f"{self.url}/api/v3/{path}", {"X-Api-Key": self.key}, body, params)
+    def call(self, method, endpoint, body=None, **params):
+        return request(method, f"{self.url}/api/v3/{endpoint}", {"X-Api-Key": self.key}, body, params)
 
     def protected_tag(self, label):
         for tag in self.call("GET", "tag"):
