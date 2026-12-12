@@ -108,6 +108,15 @@ class Fake(BaseHTTPRequestHandler):
                 {"id": 900, "title": "Mieux", "release_date": "2024-05-02"}]})
         if p == "/tmdb/discover/tv":
             return self.send({"total_pages": 1, "results": [{"id": 901, "name": "Episode"}]})
+        if p.startswith("/library/metadata/1,"):
+            streams = [{"streamType": 2, "language": "Français"}, {"streamType": 2, "language": "Indonesia"}]
+            return mc(Metadata=[{"ratingKey": int(k), "Media": [{"Part": [{"Stream": streams}]}]}
+                                for k in p.rsplit("/", 1)[1].split(",")])
+        if p.endswith("/api/v3/diskspace"):
+            return self.send([{"path": "/", "freeSpace": 1, "totalSpace": 2},
+                              {"path": "/data", "freeSpace": 5 * 10 ** 11, "totalSpace": 10 ** 12}])
+        if p.endswith("/api/v3/rootfolder"):
+            return self.send([{"path": "/data/films"}])
         if p.endswith("/api/v3/filesystem"):
             return self.send({"parent": "/", "directories": [{"name": "corbeille", "path": "/data/corbeille/"}]})
         if p.endswith("/external_ids"):
@@ -284,6 +293,36 @@ def main():
     assert core.missing_bins(core.config()) == ["Radarr", "Sonarr (injoignable)"], core.missing_bins(core.config())
     assert any(x["title"] == "Films vus par l'application" for x in library.diagnostic())
 
+    # séries par saison : simulation, puis suppression réelle sans toucher au fichier partagé
+    core.save_config({"live": False, "delete_unmanaged": False})
+    seasons = {c["id"]: c for c in library.series()["seasons"]}
+    assert seasons["50:1"]["episodes"] == 4 and seasons["50:1"]["state"] == "en cours" or seasons["50:1"]["state"] == "abandonnée", seasons
+    CALLS.clear()
+    assert library.delete_seasons(["50:2"])["done"] == ["50:2"] and not CALLS
+    core.save_config({"live": True})
+    PLAYING.append(52)
+    r = library.delete_seasons(["50:1"])
+    PLAYING.clear()
+    gone = sorted(c[1].rsplit("/", 1)[1] for c in CALLS if c[0] == "DELETE")
+    assert r["done"] == ["50:1"] and gone == ["801", "803"], (r, gone)
+    CALLS.clear()
+    core.set_protected("show:50", "Serie", True)
+    assert library.delete_seasons(["50:2"])["refused"] and not CALLS
+    core.set_protected("show:50", "Serie", False)
+
+    # une version d'un film en double
+    MOVIES[6]["Media"] = [{"id": 1, "Part": [{"file": "/m/JDownloader.mkv", "size": 1000}]},
+                          {"id": 2, "videoResolution": "4k", "Part": [{"file": "/m/JD-4k.mkv", "size": 3000}]}]
+    core.save_config({"delete_unmanaged": True})
+    library.delete_version("7", 2)
+    assert CALLS == [("DELETE", "/library/metadata/7/media/2", None)], CALLS
+    MOVIES[6]["Media"] = media("/m/JDownloader.mkv")
+    CALLS.clear()
+
+    assert set(library.languages()) == {"1", "2", "3", "4", "5", "6", "7"}
+    assert library.languages()["1"]["audio"] == ["Français", "Indonesia"]
+    assert library.disk() == [{"path": "/data/films", "free": 5 * 10 ** 11, "total": 10 ** 12}], library.disk()
+
     # fiche détaillée
     core.save_config({"live": False})
     core.set_protected("movie:2", "SurCanal", False)
@@ -397,6 +436,20 @@ def main():
     auth = {**head, "Cookie": cookie}
     for bad in ("/etc/passwd", "/library/metadata/../../identity", "http://exemple.fr/x.jpg"):
         assert status("/api/image?p=" + bad, headers=auth)[0] == 404, bad
+    # accès famille : voir et garder, rien d'autre
+    core.save_config({"family_code": "famille1", "live": False, "radarr_url": base + "/radarr"})
+    fam = {**head, "Cookie": status("/api/login", {"password": "famille1"})[1]["Set-Cookie"].split(";")[0]}
+    assert status("/api/family", headers=fam)[0] == 200
+    assert status("/api/family/keep", {"id": "3", "name": "Léo"}, fam)[0] == 200
+    assert "gardé par Léo" in core.protected()["movie:3"]
+    for path in ("/api/state", "/api/library", "/api/diagnostic", "/api/series", "/api/reviews?k=1"):
+        assert status(path, headers=fam)[0] == 403, path
+    for path in ("/api/config", "/api/library/delete", "/api/series/delete", "/api/version/delete",
+                 "/api/protect", "/api/delete", "/api/scan", "/api/password"):
+        assert status(path, {"ids": [1], "keys": []}, fam)[0] == 403, path
+    core.save_config({"family_code": ""})
+    assert status("/api/family", headers=fam)[0] == 401, "code retiré = accès fermé"
+
     assert status("/api/password", {"old": "secret", "new": "nouveau1"}, auth)[0] == 200
     assert status("/api/state", headers=auth)[0] == 401, "l'ancienne session doit expirer"
     print("Tous les tests passent.")

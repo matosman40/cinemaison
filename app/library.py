@@ -1,4 +1,6 @@
 """Mes films : tout ce qui est sur le serveur, avec les notes, et la suppression à la main."""
+import os
+import time
 import urllib.parse
 
 import core
@@ -63,7 +65,16 @@ def collect(cfg):
 
             notes = (managed or {}).get("ratings", {})
             value = lambda name: notes.get(name, {}).get("value") or None
+            versions = []
+            for x in m.get("Media", []):
+                files = x.get("Part", [])
+                versions.append({
+                    "id": x.get("id"), "quality": str(x.get("videoResolution", "")),
+                    "size": sum(p.get("size", 0) for p in files),
+                    "file": (files[0].get("file", "") if files else "").replace("\\", "/").rsplit("/", 1)[-1],
+                    "radarr": bool(copy) and any(core.same_file(p.get("file", ""), copy) for p in files)})
             card = {
+                "versions": versions if len(versions) > 1 else [], "updated": m.get("updatedAt", 0),
                 "id": rk, "title": m.get("title", "?"), "original": m.get("originalTitle", ""),
                 "year": m.get("year"), "released": m.get("originallyAvailableAt", ""),
                 "added": m.get("addedAt", 0), "watched": watched, "lastView": last_view,
@@ -98,7 +109,10 @@ def movies():
             seen[c["tmdbId"]] = seen.get(c["tmdbId"], 0) + 1
     for c in cards:
         c["duplicate"] = c["copies"] > 1 or seen.get(c["tmdbId"], 0) > 1
-    return {"movies": cards, "live": cfg["live"], "max": cfg["max_delete"]}
+    out = {"movies": cards, "live": cfg["live"], "max": cfg["max_delete"],
+           "keep": cfg["keep_rating"], "when": time.strftime("%d/%m à %H:%M")}
+    core._save("library.json", out)
+    return out
 
 
 def delete(ids):
@@ -148,6 +162,8 @@ def delete(ids):
         gone = {"movie:" + t["id"] for t in done}
         data["items"] = [i for i in data["items"] if i["key"] not in gone]
         core._save("scan.json", data)
+        core.record(done)
+        forget_cache()
         return {"simulated": False, "done": [t["id"] for t in done], "refused": refused}
     finally:
         core.lock.release()
@@ -219,3 +235,283 @@ def diagnostic():
     if notes:
         add("Remarques de la dernière analyse", None, "\n".join(notes[:40]))
     return lines
+
+
+def busy_lock():
+    if not core.lock.acquire(blocking=False):
+        raise RuntimeError("Une analyse est en cours, réessaie dans un instant.")
+
+
+def playing(plex):
+    return {str(m.get("ratingKey")) for m in plex.call("/status/sessions").get("Metadata", [])}
+
+
+def delete_version(rk, media_id):
+    """Supprime une seule des versions d'un film ; il en reste toujours au moins une."""
+    busy_lock()
+    try:
+        cfg = core.config()
+        scanner, found = collect(cfg)
+        rk, media_id = str(rk), int(media_id)
+        if rk not in found:
+            raise RuntimeError("Film introuvable sur le serveur.")
+        card, action = found[rk]
+        version = next((v for v in card["versions"] if v["id"] == media_id), None)
+        if not version:
+            raise RuntimeError("Ce film n'a pas plusieurs versions, ou celle-ci n'existe plus.")
+        if card["blocked"].startswith(("Gardé", "Dans un dossier")):
+            raise RuntimeError(card["blocked"])
+        if rk in playing(scanner.plex):
+            raise RuntimeError("Lecture en cours.")
+        if not version["radarr"] and not cfg["delete_unmanaged"]:
+            raise RuntimeError("Version hors Radarr : autorise-le dans les réglages.")
+        title = f"{card['title']} ({version['file']})"
+        if not cfg["live"]:
+            core.log(f"SIMULATION : la version {title} aurait été supprimée.")
+            return {"simulated": True}
+        if version["radarr"] and action and action["type"] == "radarr":
+            scanner.delete({"action": action})
+        else:
+            scanner.plex.call(f"/library/metadata/{rk}/media/{media_id}", method="DELETE")
+        core.record([{"title": title, "size": version["size"]}])
+        core.log(f"Version supprimée : {title}")
+        forget_cache()
+        return {"simulated": False}
+    finally:
+        core.lock.release()
+
+
+# ---------- séries, saison par saison ----------
+
+def show_data(cfg):
+    """[(scanner, section, show, épisodes par saison, fiche Sonarr)] et identifiants gardés."""
+    if not (cfg["plex_url"] and cfg["plex_token"]):
+        raise RuntimeError("Plex n'est pas configuré (voir Réglages).")
+    scanner = core.Scanner(cfg)
+    if cfg["accounts"]:
+        scanner.load_history()
+    sonarr = scanner.sonarr_index()
+    kept = core.kept_keys()
+    out = []
+    for section in scanner.plex.call("/library/sections").get("Directory", []):
+        number = int(section["key"])
+        if section["type"] != "show" or number in cfg["skip_libraries"]:
+            continue
+        shows_kept = scanner.protected_ids(section["key"], 2)
+        eps_kept = scanner.protected_ids(section["key"], 4)
+        shows = {str(s["ratingKey"]): s for s in scanner.plex.paged(
+            f"/library/sections/{section['key']}/all", type=2, includeGuids=1)}
+        seasons = {}
+        for e in scanner.plex.paged(f"/library/sections/{section['key']}/all", type=4):
+            seasons.setdefault(str(e.get("grandparentRatingKey")), {}).setdefault(
+                e.get("parentIndex", 0), []).append(e)
+        for rk, by_season in seasons.items():
+            show = shows.get(rk)
+            if not show:
+                continue
+            managed = sonarr.get(core.guid(show, "tvdb"))
+            ids = core.stable_ids("show", show)
+            why = ("protégée dans l'application" if "show:" + rk in kept or any(i in kept for i in ids)
+                   else "étiquette Plex de protection" if rk in shows_kept
+                   else "tag Sonarr de protection" if managed and managed["protected"] else "")
+            out.append({"scanner": scanner, "section": section["key"], "rk": rk, "show": show,
+                        "seasons": by_season, "managed": managed, "why": why, "kept": kept,
+                        "eps_kept": eps_kept})
+    return out
+
+
+def season_seen(cfg, scanner, ep):
+    rk = str(ep["ratingKey"])
+    if cfg["accounts"]:
+        times = [h[rk] for h in scanner.history if rk in h]
+        return bool(times), max(times, default=0)
+    return bool(ep.get("viewCount")), ep.get("lastViewedAt", 0)
+
+
+def series():
+    cfg = core.config()
+    cards = []
+    for s in show_data(cfg):
+        show = s["show"]
+        for number, eps in s["seasons"].items():
+            seen = [season_seen(cfg, s["scanner"], e) for e in eps]
+            watched, last = sum(w for w, _ in seen), max((t for _, t in seen), default=0)
+            started = watched > 0 or any(e.get("viewOffset") for e in eps)
+            state = ("vue" if watched == len(eps) else "jamais commencée" if not started
+                     else "abandonnée" if last and time.time() - last > 60 * 86400 else "en cours")
+            size = sum(p.get("size", 0) for e in eps for m in e.get("Media", []) for p in m.get("Part", []))
+            blocked = ("Gardée : " + s["why"] if s["why"]
+                       else "" if s["managed"] or cfg["delete_unmanaged"]
+                       else "Hors Sonarr (autorise-le dans les réglages)")
+            cards.append({
+                "id": f"{s['rk']}:{number}", "show": s["rk"], "title": show.get("title", "?"),
+                "season": number, "episodes": len(eps), "watched": watched, "state": state,
+                "size": size, "lastView": last, "added": max(e.get("addedAt", 0) for e in eps),
+                "year": show.get("year"), "rating": show.get("audienceRating"), "thumb": show.get("thumb", ""),
+                "kids": core.for_kids(show), "kept": s["why"] == "protégée dans l'application",
+                "blocked": blocked})
+    return {"seasons": cards, "live": cfg["live"], "max": cfg["max_delete"]}
+
+
+def delete_seasons(ids):
+    busy_lock()
+    try:
+        cfg = core.config()
+        data = {s["rk"]: s for s in show_data(cfg)}
+        done, refused, sections, removed = [], [], set(), []
+        now_playing = None
+        for number, wanted in enumerate(dict.fromkeys(map(str, ids))):
+            rk, _, season = wanted.partition(":")
+            s = data.get(rk)
+            eps = s and s["seasons"].get(int(season or -1))
+            title = f"{s['show']['title']} saison {season}" if eps else wanted
+            if not eps:
+                refused.append({"title": title, "why": "introuvable sur le serveur"})
+                continue
+            if s["why"]:
+                refused.append({"title": title, "why": "Gardée : " + s["why"]})
+                continue
+            if number >= cfg["max_delete"]:
+                refused.append({"title": title, "why": "plafond par exécution atteint"})
+                continue
+            scanner = s["scanner"]
+            now_playing = playing(scanner.plex) if now_playing is None else now_playing
+
+            def verdict(ep):
+                key = str(ep["ratingKey"])
+                blocked = (key in s["eps_kept"] or key in now_playing or "ep:" + key in s["kept"]
+                           or any(i in s["kept"] for i in core.stable_ids("ep", ep, s["show"]))
+                           or scanner.excluded(core.files_of(ep)))
+                return [] if blocked else ["Manuel"]
+
+            scanner.items = []
+            scanner.scan_episodes(s["section"], s["show"], eps, s["managed"], verdict)
+            if not scanner.items:
+                refused.append({"title": title, "why": "aucun fichier supprimable (gardé, en lecture ou hors Sonarr)"})
+                continue
+            if not cfg["live"]:
+                done.append(wanted)
+                continue
+            count = 0
+            for item in scanner.items:
+                try:
+                    scanner.delete(item)
+                except Exception as e:
+                    core.log(f"Échec pour {item['title']} : {e}")
+                    refused.append({"title": item["title"], "why": str(e)})
+                    continue
+                count += 1
+                removed.append(item)
+            if count:
+                done.append(wanted)
+                sections.add(s["section"])
+                core.log(f"Supprimé à la main : {title} ({count} fichier(s))")
+        if not cfg["live"]:
+            core.log(f"SIMULATION : {len(done)} saison(s) auraient été supprimées.")
+            return {"simulated": True, "done": done, "refused": refused}
+        core.record(removed)
+        for s in data.values():
+            if s["section"] in sections:
+                try:
+                    s["scanner"].plex.call(f"/library/sections/{s['section']}/refresh")
+                except RuntimeError:
+                    pass
+                sections.discard(s["section"])
+        gone = {i["key"] for i in removed}
+        scan = core.last_scan()
+        scan["items"] = [i for i in scan["items"] if i["key"] not in gone]
+        core._save("scan.json", scan)
+        return {"simulated": False, "done": done, "refused": refused}
+    finally:
+        core.lock.release()
+
+
+# ---------- langues audio et sous-titres ----------
+
+def languages():
+    """{ratingKey: {"audio": [...], "subs": [...]}} ; seuls les films modifiés sont relus."""
+    cfg = core.config()
+    plex = core.Plex(cfg)
+    cache = core._load("languages.json", {})
+    films = {}
+    for section in plex.call("/library/sections").get("Directory", []):
+        if section["type"] == "movie" and int(section["key"]) not in cfg["skip_libraries"]:
+            for m in plex.paged(f"/library/sections/{section['key']}/all", type=1):
+                films[str(m["ratingKey"])] = m.get("updatedAt", 0)
+    stale = [rk for rk, updated in films.items() if cache.get(rk, {}).get("updated") != updated]
+    for start in range(0, len(stale), 40):
+        batch = plex.call("/library/metadata/" + ",".join(stale[start:start + 40])).get("Metadata", [])
+        for m in batch:
+            found = {2: set(), 3: set()}
+            for x in m.get("Media", []):
+                for part in x.get("Part", []):
+                    for stream in part.get("Stream", []):
+                        if stream.get("streamType") in found:
+                            found[stream["streamType"]].add(stream.get("language") or "Inconnue")
+            rk = str(m["ratingKey"])
+            cache[rk] = {"updated": films.get(rk, 0), "audio": sorted(found[2]), "subs": sorted(found[3])}
+    cache = {rk: v for rk, v in cache.items() if rk in films}
+    core._save("languages.json", cache)
+    return cache
+
+
+# ---------- espace disque ----------
+
+def disk():
+    """Disques qui portent les films et les séries, d'après Radarr et Sonarr."""
+    cfg, out = core.config(), {}
+    for app in ("radarr", "sonarr"):
+        if not cfg[app + "_url"]:
+            continue
+        try:
+            client = core.arr_client(app)
+            disks = client.call("GET", "diskspace")
+            for root in client.call("GET", "rootfolder"):
+                matches = [d for d in disks if (root["path"].rstrip("/") + "/").startswith(
+                    d["path"].rstrip("/") + "/")]
+                if matches:
+                    d = max(matches, key=lambda x: len(x["path"]))
+                    # même disque vu par les deux applications : une seule jauge
+                    out[(d["totalSpace"], d["freeSpace"] // 10 ** 9)] = {
+                        "path": root["path"], "free": d["freeSpace"], "total": d["totalSpace"]}
+        except (RuntimeError, KeyError, TypeError):
+            continue
+    return list(out.values())
+
+
+# ---------- accès famille : voir et garder, rien d'autre ----------
+
+def family():
+    data = cached_movies()
+    soon = {i["key"] for i in core.last_scan()["items"]}
+    return {"movies": [{"id": c["id"], "title": c["title"], "year": c["year"], "thumb": c["thumb"],
+                        "kept": c["blocked"].startswith("Gardé"), "soon": "movie:" + c["id"] in soon}
+                       for c in data["movies"]]}
+
+
+def family_keep(rk, who):
+    movie = next((c for c in cached_movies()["movies"] if c["id"] == str(rk)), None)
+    if not movie:
+        raise RuntimeError("Film inconnu.")
+    who = " ".join(str(who).split())[:30] or "la famille"
+    core.set_protected("movie:" + movie["id"], f"{movie['title']} (gardé par {who})", True)
+    core.log(f"{who} a demandé à garder {movie['title']}")
+    movie["kept"], movie["blocked"] = True, "Gardé : protégé dans l'application"
+    data = core._load("library.json", None)
+    if data:
+        for c in data["movies"]:
+            if c["id"] == movie["id"]:
+                c.update(kept=True, blocked=movie["blocked"])
+        core._save("library.json", data)
+    return {"ok": True}
+
+
+def cached_movies():
+    return core._load("library.json", None) or movies()
+
+
+def forget_cache():
+    try:
+        os.remove(os.path.join(core.DATA_DIR, "library.json"))
+    except FileNotFoundError:
+        pass

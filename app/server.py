@@ -71,6 +71,13 @@ def session():
                     hashlib.sha256).hexdigest()
 
 
+def family_session():
+    code = core.config()["family_code"]
+    if len(code) < 6:
+        return ""
+    return hmac.new(auth()["secret"].encode(), ("famille:" + code).encode(), hashlib.sha256).hexdigest()
+
+
 def background(**kwargs):
     if core.lock.locked():
         return False
@@ -126,14 +133,19 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def authorized(self):
+    def role(self):
         # analyse manuelle : SimpleCookie abandonne sur les cookies mal formés d'autres applications
         cookies = dict(c.strip().partition("=")[::2] for c in self.headers.get("Cookie", "").split(";"))
-        value = cookies.get(COOKIE, "")
-        return bool(value) and has_password() and hmac.compare_digest(value.encode(), session().encode())
+        value = cookies.get(COOKIE, "").encode()
+        if not value or not has_password():
+            return None
+        if hmac.compare_digest(value, session().encode()):
+            return "admin"
+        code = family_session()
+        return "family" if code and hmac.compare_digest(value, code.encode()) else None
 
-    def login(self):
-        cookie = f"{COOKIE}={session()}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict"
+    def login(self, value=None):
+        cookie = f"{COOKIE}={value or session()}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict"
         self.reply(200, {"ok": True}, extra=[("Set-Cookie", cookie)])
 
     def file(self, name, kind):
@@ -158,12 +170,23 @@ class Handler(BaseHTTPRequestHandler):
                 return self.file(url.path[1:], PUBLIC[url.path])
             if url.path == "/":
                 return self.file("index.html", "text/html")
+            role = self.role()
             if url.path == "/api/session":
-                return self.reply(200, {"setup": not has_password()})
-            if not self.authorized():
+                return self.reply(200, {"setup": not has_password(), "role": role})
+            if not role:
                 return self.reply(401, {"error": "mot de passe requis"})
+            if role == "family" and url.path not in ("/api/family", "/api/image"):
+                return self.reply(403, {"error": "réservé à l'administrateur"})
             q = {k: v[0] for k, v in parse_qs(url.query).items()}
-            if url.path == "/api/image":
+            if url.path == "/api/family":
+                self.reply(200, library.family())
+            elif url.path == "/api/series":
+                self.reply(200, library.series())
+            elif url.path == "/api/languages":
+                self.reply(200, library.languages())
+            elif url.path == "/api/disk":
+                self.reply(200, library.disk())
+            elif url.path == "/api/image":
                 size = lambda name, d: min(1280, max(32, int(q.get(name, d))))
                 self.image(q.get("p", ""), size("w", 160), size("h", 240))
             elif url.path == "/api/details":
@@ -217,16 +240,31 @@ class Handler(BaseHTTPRequestHandler):
                 return self.login()
             if self.path == "/api/login":
                 with login_lock:
-                    if check_password(str(body.get("password", ""))):
+                    password = str(body.get("password", ""))
+                    if check_password(password):
                         return self.login()
+                    code = core.config()["family_code"]
+                    if len(code) >= 6 and hmac.compare_digest(password.encode(), code.encode()):
+                        return self.login(family_session())
                     time.sleep(2)
                 return self.reply(401, {"error": "mot de passe incorrect"})
-            if not self.authorized():
+            if self.path == "/api/logout":
+                return self.reply(200, {"ok": True}, extra=[("Set-Cookie", f"{COOKIE}=; Path=/; Max-Age=0")])
+            role = self.role()
+            if not role:
                 return self.reply(401, {"error": "mot de passe requis"})
+            if self.path == "/api/family/keep":
+                return self.reply(200, library.family_keep(body["id"], body.get("name", "")))
+            if role != "admin":
+                return self.reply(403, {"error": "réservé à l'administrateur"})
             if self.path == "/api/config":
+                code = str(body.get("family_code", ""))
+                if code not in ("", "********") and (len(code) < 6 or check_password(code)):
+                    return self.reply(400, {"error": "Code famille : 6 caractères minimum, différent du mot de passe."})
                 was_live = core.config()["live"]
                 wants_live = bool(body.get("live", was_live))
                 core.save_config({**body, "live": wants_live and was_live})
+                library.forget_cache()
                 if wants_live and not was_live:
                     cfg = core.config()
                     missing = [] if cfg["allow_permanent"] else core.missing_bins(cfg)
@@ -263,6 +301,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, {"started": background()})
             elif self.path == "/api/delete":
                 self.reply(200, {"started": background(keys=set(body["keys"]))})
+            elif self.path == "/api/series/delete":
+                self.reply(200, library.delete_seasons(body["ids"]))
+            elif self.path == "/api/version/delete":
+                self.reply(200, library.delete_version(body["id"], body["media"]))
             elif self.path == "/api/library/delete":
                 self.reply(200, library.delete(body["ids"]))
             elif self.path == "/api/protect":

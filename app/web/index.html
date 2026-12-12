@@ -41,7 +41,11 @@
 </section>
 
 <section id="films" class="view" hidden>
-  <header><h1>Mes films</h1><button type="button" id="libReload">Actualiser</button></header>
+  <header><h1>Ma collection</h1><button type="button" id="libReload">Actualiser</button></header>
+  <div class="seg" id="libKind"><button type="button" data-v="movies" aria-pressed="true">Films</button><button type="button" data-v="series" aria-pressed="false">Séries</button></div>
+  <div id="disks"></div>
+  <div id="libMovies">
+  <div class="duo"><button type="button" id="swipeStart">Tri rapide</button><button type="button" id="goalStart">Libérer de l'espace</button></div>
   <p class="mut" id="libSummary"></p>
   <div class="search"><svg aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="libQuery" enterkeyhint="search" placeholder="Titre, acteur, genre, année" aria-label="Chercher dans mes films"></div>
   <div class="sortbar">
@@ -53,7 +57,7 @@
     </select>
     <button type="button" id="libDir" aria-label="Changer l'ordre"></button>
   </div>
-  <div class="pills" id="libPreset"><button data-v="all" aria-pressed="true">Tous</button><button data-v="bad">Mal notés</button><button data-v="never">Jamais vus</button><button data-v="seen">Vus</button><button data-v="big">Plus de 10 Go</button><button data-v="recent">Ajoutés ce mois</button><button data-v="dup">Doublons</button><button data-v="abo">Dans mes abos</button><button data-v="kept">Gardés</button></div>
+  <div class="pills" id="libPreset"><button data-v="all" aria-pressed="true">Tous</button><button data-v="bad">Mal notés</button><button data-v="never">Jamais vus</button><button data-v="seen">Vus</button><button data-v="big">Plus de 10 Go</button><button data-v="recent">Ajoutés ce mois</button><button data-v="dup">Doublons</button><button data-v="abo">Dans mes abos</button><button data-v="kept">Gardés</button><button data-v="picked">Ma sélection</button></div>
   <details class="panel" id="libMore"><summary>Plus de filtres</summary>
     <div class="filters">
       <select id="libGenre" aria-label="Genre"><option value="">Genre</option></select>
@@ -61,6 +65,8 @@
       <select id="libQuality" aria-label="Qualité"><option value="">Qualité</option></select>
       <select id="libMin" aria-label="Note minimum"><option value="">Note mini</option><option value="5">5 et +</option><option value="6">6 et +</option><option value="7">7 et +</option><option value="8">8 et +</option></select>
       <select id="libMax" aria-label="Note maximum"><option value="">Note maxi</option><option value="4">sous 4</option><option value="5">sous 5</option><option value="6">sous 6</option><option value="7">sous 7</option></select>
+      <select id="libAudio" aria-label="Langue audio"><option value="">Audio</option></select>
+      <select id="libSubs" aria-label="Sous-titres"><option value="">Sous-titres</option></select>
       <button type="button" id="libReset">Effacer</button>
     </div>
   </details>
@@ -68,6 +74,15 @@
   <div id="libList"></div>
   <button type="button" class="wide" id="libNext" hidden>Voir plus</button>
   <div class="actions" id="libActions" hidden><button type="button" id="libClear">Annuler</button><button type="button" class="bad" id="libDelete">Supprimer</button></div>
+  </div>
+  <div id="libSeries" hidden>
+    <div class="search"><svg aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="serQuery" placeholder="Titre de la série" aria-label="Chercher une série"></div>
+    <div class="sortbar"><select id="serSort" aria-label="Trier par"><option value="size">Les plus lourdes</option><option value="old">Vues il y a longtemps</option><option value="rating">Les moins bien notées</option><option value="title">Titre</option></select><span></span></div>
+    <div class="pills" id="serPreset"><button type="button" data-v="all" aria-pressed="true">Toutes</button><button type="button" data-v="abandonnée">Abandonnées</button><button type="button" data-v="vue">Vues</button><button type="button" data-v="jamais commencée">Jamais commencées</button></div>
+    <p class="mut" id="serCount" role="status"></p>
+    <div id="serList"></div>
+    <div class="actions" id="serActions" hidden><button type="button" id="serClear">Annuler</button><button type="button" class="bad" id="serDelete">Supprimer</button></div>
+  </div>
   <p class="fine">Information courtesy of IMDb (https://www.imdb.com). Used with permission.</p>
 </section>
 
@@ -165,7 +180,9 @@
     <label class="f">Pays</label><input name="region">
   </details>
   <div class="panel"><b>Diagnostic</b><p class="mut">Ce que l'application reconnaît sur ton serveur, ce qu'elle ignore et pourquoi.</p><button type="button" class="wide" id="diag">Lancer le diagnostic</button></div>
-  <details class="panel"><summary>Mot de passe</summary>
+  <details class="panel"><summary>Mot de passe et famille</summary>
+    <label class="f">Code famille (accès limité : voir les films et demander à les garder)</label><input type="password" name="family_code" form="form" autocomplete="new-password" placeholder="Vide : désactivé">
+    <button type="submit" class="wide" form="form">Enregistrer le code</button>
     <label class="f">Actuel</label><input type="password" id="oldPw" autocomplete="current-password">
     <label class="f">Nouveau</label><input type="password" id="newPw" autocomplete="new-password">
     <button type="button" class="wide" id="changePw">Changer le mot de passe</button>
@@ -175,11 +192,26 @@
 </section>
 </main>
 
+<main id="family" hidden>
+  <header><h1>Les films de la maison</h1><button type="button" id="famOut">Quitter</button></header>
+  <p class="mut">Touche « Garder » sur les films que tu ne veux pas voir disparaître.</p>
+  <label class="f" for="famName">Ton prénom</label><input id="famName" maxlength="30" autocomplete="given-name">
+  <div class="search"><svg aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="famQuery" placeholder="Titre du film" aria-label="Chercher un film"></div>
+  <div class="grid" id="famList"></div>
+  <button type="button" class="wide" id="famNext" hidden>Voir plus</button>
+</main>
+
+<dialog id="swipe" aria-label="Tri rapide">
+  <div class="swipehead"><span id="swipeCount"></span><button type="button" id="swipeClose">Terminer</button></div>
+  <div id="swipeCard"></div>
+  <div class="swipebar"><button type="button" class="bad" id="swipeDel">Supprimer</button><button type="button" id="swipeSkip">Passer</button><button type="button" class="pri" id="swipeKeep">Garder</button></div>
+</dialog>
+
 <dialog id="sheet"><button type="button" id="close" aria-label="Fermer"><svg aria-hidden="true"><use href="#i-close"/></svg></button><div id="sheetBody"></div></dialog>
 
 <nav id="nav" hidden aria-label="Rubriques">
   <button data-tab="home" aria-current="page"><svg aria-hidden="true"><use href="#i-home"/></svg>Accueil</button>
-  <button data-tab="films"><svg aria-hidden="true"><use href="#i-library"/></svg>Mes films</button>
+  <button data-tab="films"><svg aria-hidden="true"><use href="#i-library"/></svg>Collection</button>
   <button data-tab="where"><svg aria-hidden="true"><use href="#i-search"/></svg>Découvrir</button>
   <button data-tab="clean"><svg aria-hidden="true"><use href="#i-broom"/></svg>Nettoyer</button>
   <button data-tab="settings"><svg aria-hidden="true"><use href="#i-gear"/></svg>Réglages</button>

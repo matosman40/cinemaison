@@ -25,7 +25,7 @@ BRANDS = {
     "Crunchyroll": {"crunchyroll"},
 }
 MY_PLATFORMS = ("Canal+", "Prime Video", "Apple TV+", "Paramount+", "OCS")   # pré-cochées
-SECRETS = ("plex_token", "radarr_key", "sonarr_key", "tmdb_key")
+SECRETS = ("plex_token", "radarr_key", "sonarr_key", "tmdb_key", "family_code")
 
 DEFAULTS = {
     "plex_url": "", "plex_token": "",
@@ -50,6 +50,7 @@ DEFAULTS = {
     "streaming_days": 14,        # présence minimale sur une plateforme avant de proposer
     "allow_permanent": False,    # suppression réelle même sans corbeille Radarr / Sonarr
     "protect_kids": True,        # les titres jeunesse ne sont jamais proposés
+    "family_code": "",           # second code : voir les films et demander à les garder
 }
 KIDS_GENRES = {"familial", "family", "famille", "jeunesse", "children", "kids", "enfants"}
 KIDS_RATINGS = {"g", "tv-y", "tv-y7", "tv-g"}
@@ -193,6 +194,16 @@ def log(message):
 
 def logs():
     return _load("log.json", [])
+
+
+def record(items):
+    """Historique des suppressions réelles, pour le bilan mensuel."""
+    if not items:
+        return
+    with file_lock:
+        history = _load("history.json", [])
+        history += [{"time": time.time(), "title": i["title"], "size": i["size"]} for i in items]
+        _save("history.json", history[-2000:])
 
 
 def last_scan():
@@ -933,6 +944,7 @@ def run(keys=None, scheduled=False):
                 pass
         if done:
             freed = sum(i["size"] for i in done) / 1e9
+            record(done)
             notify(cfg, f"PlexNettoyeur : {len(done)} supprime(s), {freed:.1f} Go", names(done))
         data = last_scan()
         data["items"] = [i for i in data["items"] if i["key"] not in removed]

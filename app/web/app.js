@@ -176,19 +176,39 @@ async function loadLibrary() {
   fill($("#libDecade"), [...new Set(lib.movies.filter(m => m.year).map(m => Math.floor(m.year / 10) * 10))].sort((a, b) => b - a), v => `Années ${v}`);
   fill($("#libQuality"), [...new Set(lib.movies.map(m => m.quality).filter(Boolean))].sort(), v => /^\d+$/.test(v) ? v + "p" : v.toUpperCase());
   drawLibrary();
+  loadDisks(); loadLanguages();
+}
+let langs = {};
+async function loadLanguages() {
+  try { langs = await api("/api/languages"); } catch (e) { return; }
+  for (const [id, key] of [["#libAudio", "audio"], ["#libSubs", "subs"]]) {
+    const select = $(id), first = select.options[0], old = select.value;
+    select.replaceChildren(first, ...[...new Set(Object.values(langs).flatMap(v => v[key]))].sort((a, b) => a.localeCompare(b, "fr"))
+      .map(v => el("option", {value: v, textContent: v})));
+    select.value = old;
+  }
+}
+async function loadDisks() {
+  let disks;
+  try { disks = await api("/api/disk"); } catch (e) { return; }
+  $("#disks").replaceChildren(...disks.map(d => el("div", {className: "disk"},
+    el("p", {className: "mut", textContent: `${d.path} : ${gb(d.free)} libres sur ${gb(d.total)}`}),
+    el("progress", {max: d.total, value: d.total - d.free, ariaLabel: "Occupation du disque"}))));
 }
 
 function libFiltered() {
   const words = plain($("#libQuery").value).split(/\s+/).filter(Boolean);
   const genre = $("#libGenre").value, decade = +$("#libDecade").value, quality = $("#libQuality").value;
+  const audio = $("#libAudio").value, subtitle = $("#libSubs").value;
   const min = +$("#libMin").value, max = +$("#libMax").value, month = Date.now() / 1000 - 30 * 86400;
   const preset = {all: () => true, bad: m => score(m) !== null && score(m) < 6, never: m => !m.watched, seen: m => m.watched,
-    big: m => m.size > 1e10, recent: m => m.added > month, dup: m => m.duplicate, abo: m => m.streaming.length, kept: m => m.blocked.startsWith("Gardé")}[libPreset];
+    big: m => m.size > 1e10, recent: m => m.added > month, dup: m => m.duplicate, abo: m => m.streaming.length, kept: m => m.blocked.startsWith("Gardé"), picked: m => picked.has(m.id)}[libPreset];
   const key = $("#libSort").value;
   const value = m => key === "note" ? score(m) : key === "title" ? m.title : m[key];
   return lib.movies.filter(m => {
     if (!preset(m) || genre && !m.genres.includes(genre) || quality && m.quality !== quality) return false;
     if (decade && !(m.year >= decade && m.year < decade + 10)) return false;
+    if (audio && !langs[m.id]?.audio.includes(audio) || subtitle && !langs[m.id]?.subs.includes(subtitle)) return false;
     if (min && !(score(m) >= min) || max && !(score(m) !== null && score(m) < max)) return false;
     if (!words.length) return true;
     const text = plain([m.title, m.original, m.year, ...m.genres, ...m.directors, ...m.actors].join(" "));
@@ -237,6 +257,20 @@ function drawLibrary() {
 }
 const redraw = () => { libShown = 60; drawLibrary(); };
 
+function versionBlock(m) {
+  if (!m.versions.length) return [];
+  return [el("h4", {textContent: "Versions sur le serveur"}), ...m.versions.map(v => {
+    const label = [v.quality && (/^\d+$/.test(v.quality) ? v.quality + "p" : v.quality), gb(v.size), v.radarr && "suivie par Radarr"].filter(Boolean).join(", ");
+    return el("div", {className: "version"}, el("p", {}, label, el("br"), el("span", {className: "mut", textContent: v.file})),
+      button(lib.live ? "Supprimer cette version" : "Simuler", "wide", guard(async () => {
+        if (!confirm(`${lib.live ? "Supprimer définitivement" : "Simuler la suppression de"} la version ${label} de ${m.title} ?`)) return;
+        const r = await api("/api/version/delete", {id: m.id, media: v.id});
+        toast(r.simulated ? "Simulation : rien n'a été effacé" : "Version supprimée");
+        if (!r.simulated) { closeSheet(); await loadLibrary(); }
+      })));
+  })];
+}
+
 async function openMovie(m) {
   const line = (label, value) => value ? el("p", {}, el("span", {className: "mut", textContent: label + " : "}), value) : "";
   const reviews = el("div", {});
@@ -263,22 +297,24 @@ async function openMovie(m) {
     line("Réalisation", m.directors.join(", ")), line("Avec", m.actors.join(", ")),
     line("Fichier", [gb(m.size), m.quality && (/^\d+$/.test(m.quality) ? m.quality + "p" : m.quality), m.copies > 1 && m.copies + " versions"].filter(Boolean).join(", ")),
     line("Ajouté le", day(m.added)), line("Visionnage", m.watched ? "vu" + (m.lastView ? " le " + day(m.lastView) : "") : "jamais vu"),
-    line("Disponible sur", m.streaming.join(", ")), m.blocked ? el("p", {className: "why", textContent: m.blocked}) : "",
+    line("Audio", (langs[m.id]?.audio || []).join(", ")), line("Sous-titres", (langs[m.id]?.subs || []).join(", ")),
+    m.kids ? el("p", {className: "why", textContent: "Film jeunesse"}) : "",
+    line("Disponible sur", m.streaming.join(", ")), ...versionBlock(m), m.blocked ? el("p", {className: "why", textContent: m.blocked}) : "",
     select, keep, load, reviews);
   $("#sheet").scrollTop = 0;
 }
 
 $("#libQuery").oninput = redraw;
-["#libGenre", "#libDecade", "#libQuality", "#libMin", "#libMax"].forEach(id => $(id).onchange = redraw);
+["#libGenre", "#libDecade", "#libQuality", "#libMin", "#libMax", "#libAudio", "#libSubs"].forEach(id => $(id).onchange = redraw);
 $("#libSort").onchange = () => { libAsc = ["note", "imdb", "tmdb", "rt", "meta", "audience", "mine", "title"].includes($("#libSort").value); redraw(); };
 $("#libDir").onclick = () => { libAsc = !libAsc; redraw(); };
 document.querySelectorAll("#libPreset button").forEach(b => b.onclick = () => { libPreset = b.dataset.v; segment($("#libPreset"), libPreset); redraw(); });
 $("#libReset").onclick = () => {
-  for (const id of ["#libQuery", "#libGenre", "#libDecade", "#libQuality", "#libMin", "#libMax"]) $(id).value = "";
+  for (const id of ["#libQuery", "#libGenre", "#libDecade", "#libQuality", "#libMin", "#libMax", "#libAudio", "#libSubs"]) $(id).value = "";
   libPreset = "all"; segment($("#libPreset"), libPreset); redraw();
 };
 $("#libNext").onclick = () => { libShown += 60; drawLibrary(); };
-$("#libReload").onclick = () => loadLibrary();
+$("#libReload").onclick = () => libKind === "movies" ? loadLibrary() : loadSeries();
 $("#libClear").onclick = () => { picked.clear(); drawLibrary(); };
 $("#libDelete").onclick = guard(async () => {
   const chosen = lib.movies.filter(m => picked.has(m.id));
@@ -297,6 +333,165 @@ $("#libDelete").onclick = guard(async () => {
       ...r.refused.map(x => el("p", {textContent: `${x.title} : ${x.why}`})));
   } finally { $("#libDelete").disabled = false; }
 });
+
+/* ---------- tri rapide : un film à la fois ---------- */
+let queue = [], qi = 0, keeping = false;
+function drawSwipe() {
+  const m = queue[qi];
+  $("#swipeCount").textContent = `${Math.min(qi + 1, queue.length)} sur ${queue.length}, ${picked.size} à supprimer`;
+  for (const id of ["#swipeDel", "#swipeSkip", "#swipeKeep"]) $(id).disabled = !m;
+  if (!m) return $("#swipeCard").replaceChildren(el("h2", {textContent: "Terminé"}),
+    el("p", {textContent: picked.size ? "Touche « Terminer » pour vérifier la sélection avant de supprimer." : "Aucun film marqué à supprimer."}));
+  const card = el("article", {className: "swipecard"},
+    picture(img(m.thumb, 600, 900), "", el("div", {className: "gap"})),
+    el("h2", {textContent: m.title}),
+    el("p", {className: "mut", textContent: [m.year, gb(m.size), m.watched ? "vu" : "jamais vu"].filter(Boolean).join(", ")}),
+    el("div", {className: "tags"}, ...badges(m)), el("p", {textContent: m.summary}));
+  let x0 = null, dx = 0;
+  card.onpointerdown = e => { x0 = e.clientX; dx = 0; try { card.setPointerCapture(e.pointerId); } catch (x) { /* pointeur déjà relâché */ } };
+  card.onpointermove = e => {
+    if (x0 === null) return;
+    dx = e.clientX - x0;
+    card.style.transform = `translateX(${dx}px) rotate(${dx / 30}deg)`;
+    card.dataset.intent = dx < -60 ? "delete" : dx > 60 ? "keep" : "";
+  };
+  card.onpointerup = card.onpointercancel = e => {
+    x0 = null;
+    if (e.type === "pointerup" && Math.abs(dx) > 100) return dx < 0 ? swipeDelete() : swipeKeep();
+    card.style.transform = ""; card.dataset.intent = "";
+  };
+  $("#swipeCard").replaceChildren(card);
+}
+function swipeNext() { qi++; drawSwipe(); }
+function swipeDelete() { if (queue[qi]) { picked.add(queue[qi].id); swipeNext(); } }
+const swipeKeep = guard(async () => {
+  const m = queue[qi];
+  if (!m || keeping) return;
+  keeping = true;
+  try {
+    await api("/api/protect", {key: "movie:" + m.id, title: m.title, on: true});
+    m.kept = true; m.blocked = "Gardé : protégé dans l'application"; picked.delete(m.id);
+    swipeNext();
+  } finally { keeping = false; }
+});
+$("#swipeStart").onclick = () => {
+  if (!lib) return toast("La bibliothèque est encore en cours de lecture");
+  queue = libFiltered().filter(m => !m.blocked && !picked.has(m.id)); qi = 0;
+  if (!queue.length) return toast("Aucun film à trier avec ces filtres");
+  drawSwipe(); $("#swipe").showModal();
+};
+$("#swipeDel").onclick = swipeDelete; $("#swipeSkip").onclick = swipeNext; $("#swipeKeep").onclick = swipeKeep;
+$("#swipeClose").onclick = () => $("#swipe").close();
+$("#swipe").onclose = () => { last = ""; drawLibrary(); refresh(); };
+
+/* ---------- objectif d'espace ---------- */
+$("#goalStart").onclick = () => {
+  if (!lib) return toast("La bibliothèque est encore en cours de lecture");
+  const input = el("input", {type: "number", inputMode: "numeric", min: 1, value: 100, ariaLabel: "Espace à libérer en Go"});
+  sheet(el("div", {className: "gap"}), el("h2", {textContent: "Libérer de l'espace"}),
+    el("p", {className: "mut", textContent: "Je coche les films les moins intéressants à garder : mal notés, déjà vus ou oubliés. Rien n'est supprimé sans ta confirmation."}),
+    el("label", {className: "f", textContent: "Combien de Go ?"}), input,
+    button("Proposer une sélection", "wide pri", () => {
+      const goal = +input.value * 1e9, old = Date.now() / 1000 - 180 * 86400;
+      // plus le score est haut, plus le film est un bon candidat ; les bien notés et les récents sont exclus
+      const worth = m => 7 - (score(m) ?? 6) + (m.watched ? 1.5 : 0) + (!m.watched && m.added && m.added < old ? 1 : 0);
+      const list = lib.movies.filter(m => !m.blocked && !m.kids && !(lib.keep && score(m) >= lib.keep)
+        && !(m.added > Date.now() / 1000 - 30 * 86400)).sort((a, b) => worth(b) - worth(a) || b.size - a.size);
+      picked.clear();
+      let total = 0;
+      for (const m of list) { if (total >= goal || picked.size >= lib.max) break; picked.add(m.id); total += m.size; }
+      closeSheet();
+      libPreset = "picked"; segment($("#libPreset"), libPreset); redraw();
+      toast(total >= goal ? `${picked.size} film(s) proposés, ${gb(total)}` : `Seulement ${gb(total)} trouvés (plafond ou films protégés)`);
+    }));
+};
+
+/* ---------- séries, saison par saison ---------- */
+let ser = null, libKind = "movies", serPreset = "all";
+const pickedSeasons = new Set();
+async function loadSeries() {
+  $("#serList").replaceChildren(el("div", {className: "row sk tall"}), el("div", {className: "row sk tall"}));
+  try { ser = await api("/api/series"); }
+  catch (e) { return $("#serList").replaceChildren(empty(e.message)); }
+  pickedSeasons.clear(); drawSeries(); loadDisks();
+}
+function seasonRow(c) {
+  const pick = el("button", {type: "button", className: "pick", ariaLabel: `Sélectionner ${c.title} saison ${c.season}`, ariaPressed: pickedSeasons.has(c.id), disabled: !!c.blocked}, icon("check"));
+  const row = el("article", {className: "row" + (pickedSeasons.has(c.id) ? " sel" : ""), tabIndex: 0},
+    el("div", {className: "thumb"}, picture(img(c.thumb, 200, 300), "", icon("tv"))),
+    el("div", {className: "info"}, el("h3", {textContent: c.title}),
+      el("p", {className: "mut", textContent: `${c.season ? "Saison " + c.season : "Spéciaux"}, ${c.watched} vus sur ${c.episodes}, ${gb(c.size)}`}),
+      el("div", {className: "tags"}, chip(c.state), c.rating ? chip("Public " + c.rating.toFixed(1)) : "", c.kids ? chip("jeunesse") : ""),
+      c.blocked ? el("p", {className: "why", textContent: c.blocked}) : ""), pick);
+  pick.onclick = e => { e.stopPropagation(); pickedSeasons.has(c.id) ? pickedSeasons.delete(c.id) : pickedSeasons.add(c.id); drawSeries(); };
+  row.onclick = () => sheet(el("div", {className: "gap"}), el("h2", {textContent: c.title}),
+    el("p", {textContent: `${c.season ? "Saison " + c.season : "Spéciaux"} : ${c.watched} épisodes vus sur ${c.episodes}, ${gb(c.size)}.`}),
+    el("p", {className: "mut", textContent: c.lastView ? "Dernier visionnage le " + day(c.lastView) : "Jamais regardée"}),
+    button(c.kept ? "Ne plus garder la série" : "Garder toute la série", "wide", guard(async () => {
+      await api("/api/protect", {key: "show:" + c.show, title: c.title, on: !c.kept});
+      closeSheet(); await refresh(); await loadSeries();
+    })));
+  return row;
+}
+function drawSeries() {
+  if (!ser) return;
+  const q = plain($("#serQuery").value), key = $("#serSort").value;
+  const list = ser.seasons.filter(c => (serPreset === "all" || c.state === serPreset) && plain(c.title).includes(q))
+    .sort((a, b) => key === "size" ? b.size - a.size : key === "old" ? (a.lastView || 9e12) - (b.lastView || 9e12)
+      : key === "rating" ? (a.rating || 99) - (b.rating || 99) : a.title.localeCompare(b.title, "fr") || a.season - b.season);
+  $("#serCount").textContent = `${list.length} saison(s), ${gb(list.reduce((a, c) => a + c.size, 0))}` + (ser.live ? "" : ". Mode simulation.");
+  $("#serList").replaceChildren(...(list.length ? list.map(seasonRow) : [empty("Aucune saison avec ces filtres.")]));
+  const size = ser.seasons.filter(c => pickedSeasons.has(c.id)).reduce((a, c) => a + c.size, 0);
+  $("#serActions").hidden = !pickedSeasons.size;
+  $("#serDelete").textContent = `${ser.live ? "Supprimer" : "Simuler"} ${pickedSeasons.size} (${gb(size)})`;
+}
+$("#serQuery").oninput = drawSeries; $("#serSort").onchange = drawSeries;
+document.querySelectorAll("#serPreset button").forEach(b => b.onclick = () => { serPreset = b.dataset.v; segment($("#serPreset"), serPreset); drawSeries(); });
+$("#serClear").onclick = () => { pickedSeasons.clear(); drawSeries(); };
+$("#serDelete").onclick = guard(async () => {
+  const names = ser.seasons.filter(c => pickedSeasons.has(c.id)).slice(0, 8).map(c => `${c.title} saison ${c.season}`).join("\n");
+  if (!confirm((ser.live ? "Supprimer définitivement ces saisons ?" : "Simuler la suppression de ces saisons ?") + "\n\n" + names)) return;
+  $("#serDelete").disabled = true;
+  try {
+    const r = await api("/api/series/delete", {ids: [...pickedSeasons]});
+    const summary = r.simulated ? `Simulation : ${r.done.length} saison(s) auraient été supprimées` : `${r.done.length} saison(s) supprimée(s)`;
+    pickedSeasons.clear(); last = "";
+    if (!r.simulated) await loadSeries(); else drawSeries();
+    refresh();
+    if (!r.refused.length) return toast(summary);
+    sheet(el("div", {className: "gap"}), el("h2", {textContent: summary}), el("h3", {textContent: "Non supprimés"}),
+      ...r.refused.map(x => el("p", {textContent: `${x.title} : ${x.why}`})));
+  } finally { $("#serDelete").disabled = false; }
+});
+document.querySelectorAll("#libKind button").forEach(b => b.onclick = () => {
+  libKind = b.dataset.v; segment($("#libKind"), libKind);
+  $("#libMovies").hidden = libKind !== "movies"; $("#libSeries").hidden = libKind !== "series";
+  $("#libSummary").hidden = libKind !== "movies";
+  libKind === "movies" ? lib || loadLibrary() : ser || loadSeries();
+});
+
+/* ---------- accès famille ---------- */
+let famData = [], famShown = 60;
+function drawFamily() {
+  const q = plain($("#famQuery").value);
+  const list = famData.filter(m => plain(m.title).includes(q)).sort((a, b) => b.soon - a.soon || a.title.localeCompare(b.title, "fr"));
+  $("#famList").replaceChildren(...(list.length ? list.slice(0, famShown).map(m => {
+    const keep = button(m.kept ? "Gardé" : "Garder", m.kept ? "" : "pri", guard(async () => {
+      const name = $("#famName").value.trim();
+      if (!name) { $("#famName").focus(); return toast("Écris d'abord ton prénom"); }
+      try { localStorage.setItem("pn_name", name); } catch (e) { /* facultatif */ }
+      await api("/api/family/keep", {id: m.id, name});
+      m.kept = true; drawFamily(); toast("Gardé : " + m.title);
+    }));
+    keep.disabled = m.kept;
+    return el("div", {className: "tile"}, el("div", {className: "cover"}, picture(img(m.thumb, 200, 300), "", icon("film"))),
+      el("span", {className: "name", textContent: m.title}), m.soon && !m.kept ? el("span", {className: "why", textContent: "Bientôt supprimé"}) : "", keep);
+  }) : [empty("Aucun film.")]));
+  $("#famNext").hidden = list.length <= famShown;
+}
+$("#famQuery").oninput = () => { famShown = 60; drawFamily(); };
+$("#famNext").onclick = () => { famShown += 60; drawFamily(); };
+$("#famOut").onclick = guard(async () => { await api("/api/logout", {}); location.reload(); });
 
 /* ---------- accueil : sorties du jour et de la semaine ---------- */
 let period = "week", source = "cinema", hTicket = 0;
@@ -530,27 +725,36 @@ async function save() {
   if (body.live && !S.config.live && !confirm("Activer la suppression réelle des fichiers ?")) return false;
   const libs = [...document.querySelectorAll("#libraries input")];
   if (libs.length) body.skip_libraries = libs.filter(b => !b.checked).map(b => +b.value);
-  await api("/api/config", body);
-  lib = null; picked.clear();                    // réglages changés : bibliothèque à relire
-  for (const app of ["radarr", "sonarr"]) {
+  for (const app of ["radarr", "sonarr"]) {            // avant : la suppression réelle l'exige
     const input = $("#bin-" + app);
     if (input.dataset.initial !== undefined && input.value !== input.dataset.initial)
       await api("/api/recycle", {app, path: input.value});
   }
-  await refresh(); await fillSettings();
+  lib = null; ser = null; picked.clear(); pickedSeasons.clear();   // à relire avec les nouveaux réglages
+  try { await api("/api/config", body); }
+  finally { await refresh(); await fillSettings(); }
   return true;
 }
 
 let firstTime = false;
 $("#loginForm").onsubmit = guard(async () => {
   await api(firstTime ? "/api/setup" : "/api/login", {password: $("#pw").value});
-  $("#pw").value = ""; firstTime = false; await refresh();
+  $("#pw").value = ""; firstTime = false; await enter((await api("/api/session")).role);
 });
+async function enter(role) {
+  if (role !== "family") return refresh();
+  $("#login").hidden = true; $("#family").hidden = false;
+  try { $("#famName").value = localStorage.getItem("pn_name") || ""; } catch (e) { /* facultatif */ }
+  $("#famList").replaceChildren(...skeletons(9));
+  famData = (await api("/api/family")).movies;
+  drawFamily();
+}
 async function start() {
-  firstTime = (await api("/api/session")).setup;
+  const session = await api("/api/session");
+  firstTime = session.setup;
   $("#setupHint").hidden = !firstTime;
   $("#loginBtn").textContent = firstTime ? "Créer le mot de passe" : "Se connecter";
-  if (firstTime) show(false); else await refresh();
+  if (firstTime || !session.role) show(false); else await enter(session.role);
 }
 $("#close").onclick = closeSheet;
 $("#sheet").onclick = e => { if (e.target.id === "sheet") closeSheet(); };
@@ -595,7 +799,7 @@ function open_(name) {
   document.startViewTransition ? document.startViewTransition(swap) : swap();
   if (name === "settings") fillSettings();
   if (name === "where") initDiscover();
-  if (name === "films" && !lib) loadLibrary();
+  if (name === "films") libKind === "movies" ? lib || loadLibrary() : ser || loadSeries();
 }
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => open_(b.dataset.tab));
 $("#goSettings").onclick = () => open_("settings");
