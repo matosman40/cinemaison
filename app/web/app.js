@@ -466,10 +466,38 @@ function tvDays() {
     return b;
   }));
 }
+/* les applications incluses : replay et à la demande */
+const APPS = {
+  canal: ["CANAL+", "https://www.canalplus.com/"], netflix: ["Netflix", "https://www.netflix.com/"],
+  apple: ["Apple TV", "https://tv.apple.com/fr"], paramount: ["Paramount+", "https://www.paramountplus.com/"],
+  max: ["HBO Max", "https://www.hbomax.com/"], tf1: ["TF1+", "https://www.tf1.fr/"],
+  francetv: ["france.tv", "https://www.france.tv/"], m6: ["M6+", "https://www.m6.fr/"],
+  arte: ["arte.tv", "https://www.arte.tv/fr/"], rmc: ["RMC+", "https://www.rmcplus.fr/"],
+  bein: ["beIN SPORTS", "https://www.beinsports.com/fr-fr"], f1: ["F1 TV", "https://f1tv.formula1.com/"],
+  equipe: ["L'Équipe", "https://www.lequipe.fr/"], tv5: ["TV5MONDE", "https://www.tv5monde.com/"],
+  senat: ["Public Sénat", "https://www.publicsenat.fr/"], info: ["France 24", "https://www.france24.com/fr/"],
+  dailymotion: ["Dailymotion", "https://www.dailymotion.com/fr"],
+};
+function appFor(channel) {
+  const c = plain(channel);
+  if (/^(tf1|tmc|tfx)/.test(c)) return "tf1";
+  if (/^france ?[2345]$/.test(c)) return "francetv";
+  if (/^(m6|w9|6ter|gulli)$/.test(c)) return "m6";
+  if (/^arte/.test(c)) return "arte";
+  if (/^rmc (story|life|decouverte)|^bfm ?tv/.test(c)) return "rmc";
+  return "canal";
+}
+function appLink(key, className) {
+  return el("a", {className, textContent: APPS[key][0], href: APPS[key][1], target: "_blank", rel: "noopener noreferrer"});
+}
 async function loadTv() {
   const ticket = ++tvTicket, query = $("#tvQuery").value.trim();
   clearTimeout(tvTimer);
-  $("#tvDays").hidden = tvTheme === "live" || tvTheme === "fav" || !!query;
+  $("#tvDays").hidden = tvTheme === "live" || tvTheme === "fav" || tvTheme === "replay" || !!query;
+  if (tvTheme === "replay" && !query) {
+    $("#tvInfo").textContent = "Ouvre l'application pour revoir films, séries et émissions.";
+    return $("#tvList").replaceChildren(el("div", {className: "apps"}, ...Object.keys(APPS).map(k => appLink(k, "app"))));
+  }
   if (!tvData) $("#tvList").replaceChildren(el("div", {className: "row sk tall"}), el("div", {className: "row sk tall"}));
   let d;
   try { d = await api("/api/tv?" + new URLSearchParams({theme: tvTheme, day: tvDay, q: query})); }
@@ -504,6 +532,7 @@ function tvRow(p) {
     sheet(el("div", {className: "gap"}), el("h2", {textContent: p.title}), p.sub ? el("p", {textContent: p.sub}) : "",
       el("p", {className: "mut", textContent: `${p.channel}, ${weekday(p.start)} de ${hour(p.start)} à ${hour(p.stop)}`}),
       p.category ? el("div", {className: "tags"}, chip(p.category)) : "", el("p", {textContent: p.desc}),
+      Object.assign(appLink(appFor(p.channel), "open"), {textContent: "Ouvrir " + APPS[appFor(p.channel)][0]}),
       el("label", {className: "f", textContent: "Suivre une équipe, un sport ou une émission"}), word,
       button("Ajouter aux favoris", "wide pri", guard(async () => {
         await saveFav({words: [...tvData.words, word.value]});

@@ -22,12 +22,15 @@ RETRY = 900                  # après un échec
 # l'ordre compte : la première famille qui correspond gagne
 GROUPS = [
     ("docs", r"docs\b|planete|national geographic|nat ?geo|discovery|histoire|ushuaia|science|seasons|^arte$|rmc decouverte|animaux"),
+    ("jeunesse", r"canal ?\+ kids|^gulli$|^boomerang$|^okoo|^piwi|^teletoon ?\+$|^tiji$"),
     ("bein", r"bein"),
     ("sport", r"eurosport|golf ?\+|golf plus|infosport|equipe|rmc sport|ligue 1|dazn|automoto|equidia|sport|canal\+ (foot|live|premier|formula|moto)"),
     ("canal", r"^canal ?\+|^canal plus"),
-    ("cine", r"^cine ?\+|^ocs|paramount|warner tv|^tcm"),
-    ("tnt", r"^(tf1|france [2345]|m6|w9|tmc|tfx|6ter|rmc story|cstar|t18|gulli)$"),
+    ("cine", r"^cine ?\+|^ocs|paramount|warner ?tv|^tcm"),
+    ("info", r"^cnews$|^france ?24$|public senat|^lcp|^bfm ?tv$|^tv5 ?monde info$"),
+    ("tnt", r"^(tf1|france ?[2345]|m6|w9|tmc|tfx|6ter|cstar|t18|novo ?19|tf1 series.films|rmc (story|life)|tv5 ?monde|melody( tv)?|insomnia)$"),
 ]
+VERSION = 2                  # à augmenter quand les familles changent : le programme est relu
 THEMES = {
     "foot": r"\bfoot(ball)?\b",
     "rugby": r"\brugby\b|\btop 14\b",
@@ -119,9 +122,10 @@ def refresh(force=False):
     """Télécharge le programme s'il est trop vieux. Un seul téléchargement à la fois."""
     url = core.config()["tv_url"] or DEFAULT_URL
     old = load()
+    current = old.get("version") == VERSION
     age = time.time() - old.get("tried", 0)
     wait = MAX_AGE if old.get("programs") else RETRY
-    if not force and old.get("url") == url and age < wait:
+    if not force and current and old.get("url") == url and age < wait:
         return False
     if not busy.acquire(blocking=False):
         return False
@@ -134,11 +138,11 @@ def refresh(force=False):
         channels, programs = parse(unpack(data), time.time())
         if not programs:
             raise RuntimeError("Aucun programme à venir pour les chaînes attendues dans ce fichier.")
-        core._save("tv.json", {"url": url, "tried": time.time(), "time": time.time(), "error": "",
+        core._save("tv.json", {"version": VERSION, "url": url, "tried": time.time(), "time": time.time(), "error": "",
                                "channels": channels, "programs": programs})
         return True
     except Exception as e:
-        core._save("tv.json", {**old, "url": url, "tried": time.time(), "error": str(e)[:200]})
+        core._save("tv.json", {**old, "version": VERSION, "url": url, "tried": time.time(), "error": str(e)[:200]})
         return False
     finally:
         busy.release()
@@ -191,6 +195,8 @@ def text_of(program):
 def in_theme(theme, program, channel, text):
     if theme == "docs":
         return channel["group"] == "docs" or bool(re.search(THEMES["docs"], text))
+    if theme in ("jeunesse", "info"):
+        return channel["group"] == theme
     if theme == "sport":
         return channel["group"] in ("sport", "bein") or bool(re.search(r"\bsport", text))
     return bool(re.search(THEMES[theme], text)) if theme in THEMES else True

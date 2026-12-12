@@ -20,7 +20,7 @@ téléchargés chaque semaine, pour un usage personnel uniquement. Information c
 
 L'onglet **TV** affiche le programme des chaînes Canal+, Canal+ Sport, beIN SPORTS, Eurosport, Ligue 1+,
 documentaires, Ciné+ et TNT, sur 5 jours : en ce moment, Formule 1, moto, foot, rugby, tennis, basket,
-documentaires et films. **Favoris** permet de suivre une équipe, un sport ou une émission et de choisir
+documentaires, films, jeunesse et infos. **Replay** ouvre les applications incluses dans l'abonnement. **Favoris** permet de suivre une équipe, un sport ou une émission et de choisir
 les chaînes. Avec les notifications réglées, un rappel arrive 30 minutes avant un favori.
 
 Le programme vient du service gratuit [XML TV Fr](https://xmltvfr.fr) (téléchargé au plus deux fois par

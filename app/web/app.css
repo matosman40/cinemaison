@@ -216,3 +216,6 @@ progress::-moz-progress-bar{background:var(--accent)}
 #sheetBody .tags button svg{width:16px;height:16px}
 #sheetBody input:not([type]){margin-top:10px}
 #libHelp .panel p:first-child{margin-top:0}
+.apps{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+.apps .app,#sheetBody .open{display:grid;place-items:center;min-height:64px;padding:0 10px;text-align:center;text-decoration:none;color:inherit;background:var(--surface);border-radius:16px;font-family:var(--display);font-weight:700}
+#sheetBody .open{min-height:48px;margin-top:10px;border:1px solid var(--line)}

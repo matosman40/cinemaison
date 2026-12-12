@@ -385,6 +385,14 @@ def main():
     import tv
     assert [tv.group_of(n) for n in ("Canal+", "Canal+ Sport 360", "Canal+ Docs", "beIN SPORTS 1", "Ciné+ Frisson",
                                      "Canal J", "Canal 32")] == ["canal", "sport", "docs", "bein", "cine", "", ""]
+    # les chaînes de l'abonnement, sous leur nom dans XML TV Fr
+    mine = {"canal": ["CANAL+ BOX OFFICE", "Canal+ Grand Ecran", "Canal+ Cinema"], "jeunesse": ["Canal+ Kids", "Gulli", "Boomerang"],
+            "sport": ["Canal+ Foot", "InfosportPlus", "Eurosport 1", "La chaine l’Équipe"], "bein": ["beIN SPORTS MAX 10"],
+            "docs": ["Canal+ Docs", "Arte", "RMC Découverte"], "cine": ["OCS", "Ciné+ Frisson"], "info": ["CNews", "France 24", "BFM TV"],
+            "tnt": ["TF1", "France 2", "M6", "W9", "6ter", "CStar", "T18", "NOVO19", "RMC STORY", "TV5 Monde", "MELODY TV"]}
+    for family, names_ in mine.items():
+        for n in names_:
+            assert tv.group_of(n) == family, (n, tv.group_of(n))
     when = lambda s: time.strftime("%Y%m%d%H%M%S +0000", time.gmtime(time.time() + s))
     shows = [("sp", -600, 3600, "Formule 1 : Grand Prix", "Sport automobile", ""),
              ("sp", 900, 3600, "Rugby : Top 14", "Sport", ""), ("doc", 300, 3600, "La vie des loups", "Documentaire", ""),
