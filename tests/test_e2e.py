@@ -245,8 +245,10 @@ def main():
 
     # onglet « Où le voir ? »
     core.save_config({"providers": [381]})
-    found = core.search("canal")
+    import discover
+    found = discover.search("canal")        # mêmes fiches qu'ailleurs : notes, serveur, « vu »
     assert [(r["title"], r["year"]) for r in found] == [("SurCanal", "2020")], found
+    assert found[0]["owned"] is True and found[0]["imdb"] == 6.1 and "seen" in found[0], found
     w = core.where("movie", "102")
     assert w["included"] == ["Canal+"] and w["other"] == [] and w["server"] is True, w
 
@@ -420,6 +422,15 @@ def main():
     assert not foryou.flag([{"type": "movie", "id": 900}])[0]["seen"]
     assert trakt.disconnect()["connected"] is False
     core.save_config({"trakt_id": ""})
+
+    # une tâche du planificateur en panne ne bloque pas l'analyse automatique
+    import server as srv
+    ran, keep = [], (core.monthly_report, srv.scheduled_scan)
+    core.monthly_report = lambda cfg: (_ for _ in ()).throw(RuntimeError("panne"))
+    srv.scheduled_scan = lambda cfg: ran.append(1)
+    srv.tick()
+    core.monthly_report, srv.scheduled_scan = keep
+    assert ran == [1]
 
     # programme TV : familles de chaînes, thèmes, favoris et rappel
     import tv

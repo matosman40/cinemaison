@@ -39,6 +39,11 @@ def plex_seen(cfg):
     return _plex[1]
 
 
+def forget():
+    """Après une suppression ou un changement de réglage, Plex est relu."""
+    _plex[0] = 0
+
+
 def remember(movies, shows):
     """La mémoire ne fait que grandir : un film vu puis supprimé du serveur reste « vu »."""
     with file_lock:
@@ -128,12 +133,16 @@ def suggestions():
             for kind, title, votes in (("movie", "Les mieux notés de tes abonnements", 500),
                                        ("tv", "Séries à commencer", 200)):
                 results = []
-                for page in (1, 2, 3):
-                    results += core.tmdb(cfg, f"/discover/{kind}", page=page, **common,
-                                         **{"vote_count.gte": votes}).get("results", [])
+                try:
+                    for page in (1, 2, 3):
+                        results += core.tmdb(cfg, f"/discover/{kind}", page=page, **common,
+                                             **{"vote_count.gte": votes}).get("results", [])
+                except RuntimeError as e:        # le reste de la page s'affiche quand même
+                    error = error or str(e)
                 rows.append((title, kind, results))
-        _cache.clear()
-        _cache[key] = rows
+        if not error:
+            _cache.clear()
+            _cache[key] = rows
 
     server = server_picks(cfg, unseen, data)
     out = [{"title": "Sur ton serveur, pas encore vus", "items": server}] if server else []

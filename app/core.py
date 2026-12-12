@@ -103,7 +103,7 @@ def save_config(new):
             elif isinstance(default, int):
                 if str(value).strip() == "":
                     continue
-                value = max(0, int(value))
+                value = max(0, int(float(value)))
             elif isinstance(default, list):
                 value = [int(v) for v in value]
             else:
@@ -480,17 +480,7 @@ def search(query):
         jobs = credits.get("cast", []) + [x for x in credits.get("crew", []) if x.get("job") == "Director"]
         films = {(x.get("media_type"), x["id"]): x for x in jobs}
         results = sorted(films.values(), key=lambda x: x.get("vote_count", 0), reverse=True) + results[1:]
-    out = []
-    for r in results:
-        if r.get("media_type") not in ("movie", "tv"):
-            continue
-        poster = r.get("poster_path")
-        out.append({"type": r["media_type"], "id": r["id"],
-                    "title": r.get("title") or r.get("name", ""),
-                    "year": (r.get("release_date") or r.get("first_air_date") or "")[:4],
-                    "summary": r.get("overview", ""),
-                    "poster": "https://image.tmdb.org/t/p/w185" + poster if poster else ""})
-    return out[:30]
+    return [r for r in results if r.get("media_type") in ("movie", "tv")][:30]
 
 
 def where(kind, tmdb_id):

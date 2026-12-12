@@ -189,6 +189,18 @@ def present(cfg, kind, results):
     return cards, bool(notes) or not results
 
 
+def search(query):
+    """Titre ou acteur : mêmes fiches (notes, présence sur le serveur, « vu ») qu'ailleurs."""
+    import foryou
+    cfg = core.config()
+    found = core.search(query)
+    cards = {}
+    for kind in ("movie", "tv"):
+        same = [r for r in found if r["media_type"] == kind]
+        cards.update(((kind, c["id"]), c) for c in present(cfg, kind, same)[0])
+    return foryou.flag([cards[(r["media_type"], r["id"])] for r in found])
+
+
 def releases(q):
     """Films et séries : tendances, cinéma, VOD, plateformes ou mes abonnements."""
     cfg = core.config()

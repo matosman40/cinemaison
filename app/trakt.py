@@ -101,6 +101,8 @@ def token(cfg):
         status, body = call(AUTH + "/oauth/token", {
             "refresh_token": tokens["refresh"], "grant_type": "refresh_token",
             "redirect_uri": "urn:ietf:wg:oauth:2.0:oob", **credentials(cfg)})
+        if status == 429 or status >= 500:
+            raise RuntimeError(f"Trakt est indisponible pour le moment (erreur {status}).")
         if status != 200 or "access_token" not in body:
             raise RuntimeError("Trakt demande une nouvelle connexion (Réglages > Trakt).")
         keep_tokens(body, cfg["trakt_id"])

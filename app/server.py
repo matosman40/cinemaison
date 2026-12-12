@@ -1,4 +1,5 @@
 """Interface web (bibliothèque standard uniquement) et planificateur."""
+import gzip
 import hashlib
 import hmac
 import json
@@ -99,19 +100,23 @@ def due(cfg, last, now):
     return cfg["auto"] and bool(cfg["plex_token"]) and now - last >= max(1, cfg["auto_hours"]) * 3600
 
 
+def scheduled_scan(cfg):
+    if due(cfg, core._load("last_auto.json", 0), time.time()) and background(scheduled=True):
+        core._save("last_auto.json", time.time())
+
+
+def tick():
+    for task in (core.monthly_report, tv.alerts, lambda _: trakt.sync_due(), scheduled_scan):
+        try:
+            task(core.config())
+        except Exception as e:                # une tâche en panne ne bloque pas les autres
+            print("planificateur :", e, flush=True)
+
+
 def scheduler():
     time.sleep(30)
     while True:
-        try:
-            cfg = core.config()
-            core.monthly_report(cfg)
-            tv.alerts(cfg)
-            trakt.sync_due()
-            if due(cfg, core._load("last_auto.json", 0), time.time()):
-                if background(scheduled=True):
-                    core._save("last_auto.json", time.time())
-        except Exception as e:
-            print("planificateur :", e, flush=True)
+        tick()
         time.sleep(30)
 
 
@@ -126,6 +131,11 @@ def state():
 class Handler(BaseHTTPRequestHandler):
     def reply(self, code, body, kind="application/json", extra=(), cache="no-store"):
         data = body if isinstance(body, bytes) else json.dumps(body).encode()
+        # les grosses listes (collection, programme) passent bien mieux compressées sur mobile
+        if (len(data) > 2000 and kind.startswith(("application/json", "text/"))
+                and "gzip" in self.headers.get("Accept-Encoding", "")):
+            data = gzip.compress(data, 5)
+            extra = [*extra, ("Content-Encoding", "gzip")]
         self.send_response(code)
         self.send_header("Content-Type", kind + "; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
@@ -208,7 +218,9 @@ class Handler(BaseHTTPRequestHandler):
             elif url.path == "/api/details":
                 self.reply(200, core.details(q.get("k", "")))
             elif url.path == "/api/library":
-                self.reply(200, library.cached_movies() if q.get("cached") else library.movies())
+                saved = core._load("library.json", None) if q.get("cached") else None
+                # sans liste enregistrée, celle-ci est déjà à jour : inutile de la relire
+                self.reply(200, saved or {**library.movies(), "fresh": True})
             elif url.path == "/api/diagnostic":
                 self.reply(200, library.diagnostic())
             elif url.path == "/api/reviews":
@@ -220,7 +232,7 @@ class Handler(BaseHTTPRequestHandler):
             elif url.path == "/api/genres":
                 self.reply(200, discover.genres(q.get("type", "")))
             elif url.path == "/api/search":
-                self.reply(200, foryou.flag(core.search(q.get("q", ""))))
+                self.reply(200, discover.search(q.get("q", "")))
             elif url.path == "/api/where":
                 self.reply(200, core.where(q.get("type", ""), q.get("id", "0")))
             elif url.path == "/api/libraries":
@@ -349,6 +361,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, library.delete(body["ids"]))
             elif self.path == "/api/protect":
                 core.set_protected(str(body["key"]), str(body.get("title", "")), bool(body.get("on", True)))
+                library.forget_cache()
                 self.reply(200, {"ok": True})
             else:
                 self.reply(404, {"error": "introuvable"})

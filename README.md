@@ -8,9 +8,12 @@ Application web (Docker) pensée pour le téléphone, qui supprime de ton serveu
 
 Un titre est candidat s'il remplit **au moins une** des règles cochées.
 
-L'onglet **Découvrir** liste les films et séries inclus dans tes abonnements, triés par note IMDb, date
-de sortie ou popularité, avec filtres (plateforme, genre, année, note). Une recherche indique où voir un
-titre (abonnement, gratuit, location, achat) et s'il est déjà sur ton serveur.
+Cinq rubriques : **Accueil** (sorties et tendances), **TV** (programme et replay), **Collection** (tes films
+et séries), **Découvrir** (quoi regarder, recherche) et **Nettoyer**. Les réglages s'ouvrent avec le bouton en
+haut de l'accueil.
+
+Dans **Découvrir > Chercher** : les titres de tes abonnements triés par note IMDb, date ou popularité, et une
+recherche par titre ou acteur qui indique où voir un titre et s'il est déjà sur ton serveur.
 
 Les notes viennent des [jeux de données non commerciaux d'IMDb](https://developer.imdb.com/non-commercial-datasets/),
 téléchargés chaque semaine, pour un usage personnel uniquement. Information courtesy of IMDb
@@ -72,9 +75,10 @@ La suppression à la sélection respecte le mode simulation, les titres gardés,
 
 N'ouvrez pas le port 8787 sur Internet. Pour un accès à distance, utilisez un VPN tel que Tailscale ou WireGuard. Pour l'installer comme une application : menu du navigateur, « Ajouter à l'écran d'accueil » (certains navigateurs exigent une adresse HTTPS, que Tailscale peut fournir).
 
-## Accueil : les sorties du jour et de la semaine
+## Accueil : films et séries du jour et de la semaine
 
-Films sortis aujourd'hui ou ces 7 derniers jours, au cinéma, en VOD ou dans vos abonnements (avec les séries qui ont un nouvel épisode), avec la note IMDb (à défaut la note TMDB, indiquée comme telle). La date est celle de la sortie du titre, pas celle de son arrivée sur la plateforme.
+Au choix : tendances, au cinéma, en VOD, sur les plateformes ou dans tes abonnements, avec la note IMDb
+(à défaut la note TMDB, indiquée comme telle).
 
 ## Installer sur CasaOS
 
@@ -128,5 +132,3 @@ Si la détection échoue : token Plex via Plex Web > un média > ⋯ > Obtenir l
 - Les lectures en cours ne sont jamais supprimées. Les spéciaux ne sont pas comparés aux plateformes.
 - **JDownloader** : les fichiers inconnus de Radarr/Sonarr ne sont supprimés que si l'option est activée
   et si Plex autorise la suppression. La corbeille Radarr/Sonarr ne les couvre pas.
-
-Sur le téléphone : ouvrir l'adresse puis « Ajouter à l'écran d'accueil ».

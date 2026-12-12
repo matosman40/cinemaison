@@ -369,7 +369,7 @@ def delete_seasons(ids):
         data = {s["rk"]: s for s in show_data(cfg)}
         done, refused, sections, removed = [], [], set(), []
         now_playing = None
-        for number, wanted in enumerate(dict.fromkeys(map(str, ids))):
+        for wanted in dict.fromkeys(map(str, ids)):
             rk, _, season = wanted.partition(":")
             s = data.get(rk)
             eps = s and s["seasons"].get(int(season or -1))
@@ -380,7 +380,7 @@ def delete_seasons(ids):
             if s["why"]:
                 refused.append({"title": title, "why": "Gardée : " + s["why"]})
                 continue
-            if number >= cfg["max_delete"]:
+            if len(done) >= cfg["max_delete"]:
                 refused.append({"title": title, "why": "plafond par exécution atteint"})
                 continue
             scanner = s["scanner"]
@@ -520,6 +520,7 @@ def cached_movies():
 
 
 def forget_cache():
+    foryou.forget()
     try:
         os.remove(os.path.join(core.DATA_DIR, "library.json"))
     except FileNotFoundError:

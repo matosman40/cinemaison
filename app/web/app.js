@@ -83,7 +83,7 @@ async function openSheet(i) {
   if (!$("#sheet").open) return;
   const text = (t, cls = "") => t ? el("p", {textContent: t, className: cls}) : "";
   const keep = el("button", {className: "wide", textContent: "Garder ce titre"});
-  keep.onclick = () => { closeSheet(); protect(i.key, i.title, true); };
+  keep.onclick = guard(async () => { closeSheet(); await protect(i.key, i.title, true); });
   const pick = el("button", {className: "wide pri", textContent: selected.has(i.key) ? "Retirer de la sélection" : "Sélectionner pour suppression"});
   pick.onclick = () => { selected.has(i.key) ? selected.delete(i.key) : selected.add(i.key); closeSheet(); render(); };
   const cast = d.cast.map(a => {
@@ -93,7 +93,7 @@ async function openSheet(i) {
   });
   const art = d.still || d.art || d.poster;
   const keepShow = el("button", {className: "wide", textContent: "Garder toute la série"});
-  keepShow.onclick = () => { closeSheet(); protect("show:" + i.show_rk, d.name + " (série entière)", true); };
+  keepShow.onclick = guard(async () => { closeSheet(); await protect("show:" + i.show_rk, d.name + " (série entière)", true); });
   sheet(picture(img(art, 960, 540), "art", el("div", {className: "gap"})),
     el("h2", {textContent: d.title}),
     text([facts({...d, genres: d.genres}), d.certificate, d.studio].filter(Boolean).join(", "), "mut"),
@@ -134,6 +134,7 @@ function seenButton(r) {
     await api("/api/seen", {type: r.type, id: r.id, on: !r.seen});
     r.seen = !r.seen; closeSheet(); toast(r.seen ? "Ne sera plus proposé" : "Pourra être proposé");
     if (tab === "where" && whereKind === "foryou") loadForYou();
+    if (tab === "home") loadHome();
   }));
   return b;
 }
@@ -154,7 +155,8 @@ async function loadForYou() {
     el("div", {className: "rail"}, ...row.items.map(r => tile(serverTile(r)))))) : [empty("Pas encore de proposition. Active un abonnement ou regarde un premier film.")]));
 }
 $("#fyRandom").onclick = () => {
-  const pool = fy.rows.flatMap(r => r.items);
+  const all = fy.rows.flatMap(r => r.items), good = all.filter(r => (r.imdb || r.tmdb || 0) >= 7);
+  const pool = good.length ? good : all;
   openWhere(serverTile(pool[Math.floor(Math.random() * pool.length)]));
 };
 document.querySelectorAll("#whereKind button").forEach(b => b.onclick = () => {
@@ -207,7 +209,7 @@ function addButton(r) {
 function tile(r) {
   const b = el("button", {type: "button", className: "tile"},
     el("div", {className: "cover"}, picture(r.poster, "", icon(r.type === "movie" ? "film" : "tv")), note(r),
-      r.owned ? el("span", {className: "owned", title: "Sur ton serveur"}, icon("check")) : "",
+      r.owned ? el("span", {className: "owned", title: "Sur ton serveur"}, icon("library")) : "",
       r.seen ? el("span", {className: "seen", textContent: "Vu"}) : ""),
     el("span", {className: "name", textContent: r.title}));
   b.onclick = () => openWhere(r);
@@ -240,9 +242,8 @@ async function loadLibrary() {
   $("#libList").replaceChildren(el("div", {className: "row sk tall"}), el("div", {className: "row sk tall"}), el("div", {className: "row sk tall"}));
   try {
     // d'abord la dernière liste connue, puis la lecture à jour
-    const first = await api("/api/library?cached=1");
-    lib = first; drawLibrary();
-    lib = await api("/api/library");
+    lib = await api("/api/library?cached=1");
+    if (!lib.fresh) { drawLibrary(); lib = await api("/api/library"); }
   } catch (e) {
     $("#libSummary").textContent = "";
     return $("#libList").replaceChildren(empty(e.message));
@@ -341,8 +342,7 @@ function drawHelp() {
     button("Autoriser leur suppression", "wide pri", guard(allowUnmanaged)));
   if (!lib.live) steps.push(el("p", {textContent: "Mode simulation : le bouton « Simuler » n'efface rien. Pour supprimer vraiment, active « Suppression réelle »."}),
     button("Ouvrir les réglages", "wide", () => open_("settings")));
-  steps.push(el("p", {className: "mut", textContent: "Pour supprimer : coche le rond à droite du film, puis touche le bouton rouge en bas."}));
-  $("#libHelp").replaceChildren(el("div", {className: "panel"}, ...steps));
+  $("#libHelp").replaceChildren(steps.length ? el("div", {className: "panel"}, ...steps) : "");
 }
 function drawLibrary() {
   if (!lib) return;
@@ -561,6 +561,7 @@ function appLink(key, className) {
 async function loadTv() {
   const ticket = ++tvTicket, query = $("#tvQuery").value.trim();
   clearTimeout(tvTimer);
+  tvDays();
   $("#tvDays").hidden = tvTheme === "live" || tvTheme === "fav" || tvTheme === "replay" || !!query;
   if (tvTheme === "replay" && !query) {
     $("#tvInfo").textContent = "Ouvre l'application pour revoir films, séries et émissions.";
@@ -615,7 +616,7 @@ async function saveFav(change) {
 }
 function favSheet() {
   if (!tvData) return;
-  const input = el("input", {placeholder: "Ton équipe, un sport, une émission", maxLength: 60, ariaLabel: "Nouveau favori"});
+  const input = el("input", {placeholder: "Équipe, sport, émission", maxLength: 60, ariaLabel: "Nouveau favori"});
   const add = guard(async word => {
     if (!word.trim()) return;
     await saveFav({words: [...tvData.words, word]}); favSheet(); loadTv();
@@ -626,12 +627,14 @@ function favSheet() {
     const box = el("input", {type: "checkbox", checked: !c.hidden});
     box.onchange = guard(async () => {
       c.hidden = !box.checked;
+      const current = tvData.channels.find(x => x.id === c.id);
+      if (current) current.hidden = c.hidden;
       await saveFav({hidden: tvData.channels.filter(x => x.hidden).map(x => x.id)}); loadTv();
     });
     return el("label", {className: "sw"}, c.name, box);
   });
   sheet(el("div", {className: "gap"}), el("h2", {textContent: "Mes favoris"}),
-    el("p", {className: "mut", textContent: "Tout programme dont le titre contient un de ces mots apparaît dans « Mes favoris », avec un rappel si les notifications sont réglées."}),
+    el("p", {className: "mut", textContent: "Tout programme dont le titre, le sous-titre ou la catégorie contient un de ces mots apparaît dans « Mes favoris », avec un rappel si les notifications sont réglées."}),
     el("div", {className: "tags"}, ...tvData.words.map(w => button(w, "", guard(async () => {
       await saveFav({words: tvData.words.filter(x => x !== w)}); favSheet(); loadTv();
     }), "close"))),
@@ -643,7 +646,6 @@ $("#favManage").onclick = favSheet;
 document.querySelectorAll("#tvTheme button").forEach(b => b.onclick = () => { tvTheme = b.dataset.v; segment($("#tvTheme"), tvTheme); loadTv(); });
 let tvTyping = 0;
 $("#tvQuery").oninput = () => { clearTimeout(tvTyping); tvTyping = setTimeout(loadTv, 300); };
-tvDays();
 
 /* ---------- séries, saison par saison ---------- */
 let ser = null, libKind = "movies", serPreset = "all";
@@ -734,8 +736,10 @@ $("#famOut").onclick = guard(async () => { await api("/api/logout", {}); locatio
 
 /* ---------- accueil : sorties du jour et de la semaine ---------- */
 let period = "week", source = "tendances", hTicket = 0;
+let homeTime = 0;
 async function loadHome() {
   const ticket = ++hTicket;
+  homeTime = Date.now();
   $("#homeMovies").replaceChildren(...skeletons(4));
   $("#homeSeries").replaceChildren(...skeletons(4));
   $("#hero").replaceChildren(el("div", {className: "hero sk"}));
@@ -866,11 +870,14 @@ function render() {
   $("#actions").hidden = !items.length;
   const size = items.filter(i => selected.has(i.key)).reduce((a, i) => a + i.size, 0);
   $("#del").disabled = S.busy || !selected.size;
-  $("#del").textContent = selected.size ? `Supprimer ${selected.size} (${gb(size)})` : "Supprimer";
+  const verb = c.live ? "Supprimer" : "Simuler";
+  const shown = S.scan.items.filter(matches);
+  $("#all").textContent = shown.length && shown.every(i => selected.has(i.key)) ? "Tout décocher" : "Tout cocher";
+  $("#del").textContent = selected.size ? `${verb} ${selected.size} (${gb(size)})` : verb;
   const kept = Object.entries(S.protected);
   $("#keptList").replaceChildren(...(kept.length ? kept.map(([k, t]) => {
     const b = el("button", {textContent: "Retirer la protection", className: "wide"});
-    b.onclick = () => protect(k, t, false);
+    b.onclick = guard(() => protect(k, t, false));
     return el("div", {className: "panel"}, el("b", {textContent: t || k}), b);
   }) : [empty("Aucun titre protégé. Ouvre une fiche et touche « Garder ».")]));
   $("#log").textContent = S.log.slice().reverse().join("\n") || "Le journal est vide.";
@@ -1021,6 +1028,7 @@ $("#close").onclick = closeSheet;
 $("#sheet").onclick = e => { if (e.target.id === "sheet") closeSheet(); };
 $("#freeUp").onclick = () => open_("clean");
 $("#gear").onclick = () => open_("settings");
+$("#mode").onclick = () => open_("settings");
 $("#setupHome button").onclick = () => open_("settings");
 document.querySelectorAll("[data-browse]").forEach(b => b.onclick = guard(() => browse(b.dataset.browse, $("#bin-" + b.dataset.browse).value)));
 $("#test").onclick = guard(async () => {
@@ -1079,7 +1087,7 @@ $("#all").onclick = () => {
   render();
 };
 $("#del").onclick = guard(async () => {
-  const limit = selected.size > S.config.max_delete ? ` (${S.config.max_delete} au maximum par passage)` : "";
+  const limit = selected.size > S.config.max_delete ? `Seuls ${S.config.max_delete} seront traités (plafond des réglages).\n` : "";
   if (!confirm(limit + (S.config.live ? `Supprimer définitivement ${selected.size} titre(s) ?` : `Simuler la suppression de ${selected.size} titre(s) ?`))) return;
   if (!(await api("/api/delete", {keys: [...selected]})).started) return toast("Une analyse est en cours, réessaie dans un instant");
   toast(S.config.live ? "Suppression lancée" : "Simulation lancée, voir le Journal");
@@ -1088,4 +1096,9 @@ $("#del").onclick = guard(async () => {
 start().catch(e => { if (!e.silent) toast(e.message); });
 // suit les analyses automatiques sans recharger la page
 setInterval(() => { if (!$("#app").hidden && !document.hidden) refresh().catch(() => {}); }, 4000);
-document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh().catch(() => {}); });
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden || $("#app").hidden) return;
+  refresh().catch(() => {});
+  if (tab === "tv") loadTv();
+  if (tab === "home" && Date.now() - homeTime > 30 * 60000) loadHome();
+});
