@@ -174,8 +174,8 @@ textarea{font:inherit;width:100%;padding:10px 12px;border-radius:12px;border:1px
   <div class="card filters" id="filters">
     <select id="dType" aria-label="Type"><option value="movie">Films</option><option value="tv">Séries</option></select>
     <select id="dSort" aria-label="Tri"><option value="imdb">Note IMDb</option><option value="date">Date de sortie</option><option value="popular">Popularité</option></select>
-    <select id="dPlatform" aria-label="Plateforme"><option value="">Mes abonnements</option></select>
-    <select id="dGenre" aria-label="Genre"><option value="">Tous les genres</option></select>
+    <select id="dPlatform" aria-label="Plateforme"><option value="">Mes abos</option></select>
+    <select id="dGenre" aria-label="Genre"><option value="">Tout genre</option></select>
     <select id="dMin" aria-label="Note minimale"><option value="">Toute note</option><option value="6">IMDb 6 et +</option><option value="7">IMDb 7 et +</option><option value="8">IMDb 8 et +</option></select>
     <select id="dYear" aria-label="Année"><option value="">Toute année</option></select>
     <label class="sw">Masquer ce que j'ai déjà<input type="checkbox" id="dHide" checked></label>
@@ -346,7 +346,7 @@ async function loadDiscover(more) {
 async function loadGenres() {
   try {
     const list = await api("/api/genres?type=" + $("#dType").value);
-    $("#dGenre").replaceChildren(el("option", {value: "", textContent: "Tous les genres"}),
+    $("#dGenre").replaceChildren(el("option", {value: "", textContent: "Tout genre"}),
       ...list.map(g => el("option", {value: g.id, textContent: g.name})));
   } catch (e) { /* le filtre reste sur « tous » */ }
 }
