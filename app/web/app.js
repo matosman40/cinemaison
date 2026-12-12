@@ -375,6 +375,12 @@ function playVideo(v, stage) {
     href: `https://www.youtube.com/watch?v=${key}`, textContent: "La vidéo ne démarre pas ? L'ouvrir dans YouTube"}));
   stage.scrollIntoView({block: "nearest", behavior: "smooth"});
 }
+// des noms qu'on peut toucher pour ouvrir la filmographie
+function crewLine(label, list) {
+  if (!list?.length) return "";
+  return el("div", {className: "crew"}, el("span", {className: "mut", textContent: label}),
+    ...list.map(p => button(p.name, "", () => openPerson(p))));
+}
 function episodeRow(e) {
   const later = e.date && inDays(e.date) > 0;
   return el("div", {className: "episode"},
@@ -383,7 +389,8 @@ function episodeRow(e) {
       el("b", {textContent: `${e.number}. ${e.name}`}),
       el("span", {className: "mut", textContent: [e.date ? (later ? "Le " : "") + longDay(e.date) : "Date non annoncée",
         e.runtime ? e.runtime + " min" : "", e.rating ? "★ " + e.rating.toFixed(1) : ""].filter(Boolean).join(", ")}),
-      el("p", {textContent: e.summary || (later ? "Résumé pas encore publié." : "Pas de résumé.")})));
+      el("p", {textContent: e.summary || (later ? "Résumé pas encore publié." : "Pas de résumé.")}),
+      crewLine("Réalisation", e.directors), crewLine("Scénario", e.writers), crewLine("Invités", e.guests)));
 }
 function seasonsBlock(d) {
   if (d.type !== "tv" || !d.seasons.length) return "";
@@ -458,6 +465,8 @@ async function openWhere(r) {
     videos.length > 1 ? section("Vidéos et extraits", el("div", {className: "rail clips"}, ...videos.map(v => videoTile(v, stage)))) : "",
     f ? seasonsBlock(f) : "",
     f?.directors.length ? section(f.type === "tv" ? "Création" : "Réalisation", el("div", {className: "cast"}, ...f.directors.map(x => face(x)))) : "",
+    ...[["Réalisation des épisodes", f?.directing], ["Scénario", f?.writers], ["D'après l'œuvre de", f?.authors]].map(([name, list]) =>
+      list?.length ? section(name, el("div", {className: "cast"}, ...list.map(x => face(x, x.episodes ? x.episodes + " ép." : "")))) : ""),
     f?.cast.length ? section("Distribution", el("div", {className: "cast"}, ...f.cast.map(x => face(x, x.role)))) : "",
     f?.stills.length ? section("Images", el("div", {className: "rail shots"}, ...f.stills.map(src => picture(src, "", "")))) : "",
     f?.studios.length ? section(f.type === "tv" ? "Diffuseur" : "Studios", el("div", {className: "brands"}, ...f.studios.map(logoChip))) : "",
@@ -493,9 +502,11 @@ async function openPerson(p) {
   bio.onclick = () => bio.classList.toggle("full");
   const block = (title, list) => list.length ? section(`${title} (${list.length})`, el("div", {className: "grid"}, ...list.map(tile))) : "";
   const blocks = [block("Réalisation", d.directed), block("À l'écran", d.acted)];
+  const written = block("Scénario et œuvres", d.written || []);
   if (d.music?.length > Math.max(d.directed.length, d.acted.length)) blocks.unshift(block("Musique", d.music));
   else blocks.push(block("Musique", d.music || []));
   if (d.acted.length > d.directed.length * 2) blocks.reverse();
+  if ((d.written?.length || 0) > Math.max(d.directed.length, d.acted.length)) blocks.unshift(written); else blocks.push(written);
   const follow = button("Suivre : être alerté de ses nouveautés", "wide", guard(async () => {
     await api("/api/follows", {person: p.id, name: d.name}); follow.disabled = true; follow.textContent = "Suivi"; loadFollows();
   }));

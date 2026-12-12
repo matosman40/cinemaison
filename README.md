@@ -29,6 +29,7 @@ téléchargés chaque semaine, pour un usage personnel uniquement. Information c
 - **Actus liées** : filtre films ou séries, lien vers la fiche citée, et articles du titre dans chaque fiche.
 - **Sauvegarde automatique** chaque semaine dans `/data/sauvegardes` (quatre gardées) et contrôle de santé du conteneur.
 - **Recherche par thème** (Découvrir, Chercher) : dinosaures, voyage dans le temps, absurde, zombies… ou tout autre mot, pour les films et les séries ; le thème peut devenir une catégorie.
+- **Équipe** : réalisation, scénario et auteurs de l'œuvre d'origine ; pour les séries, aussi épisode par épisode (avec les invités). Chaque nom ouvre sa filmographie.
 - **Wikipédia** dans chaque fiche (français, anglais à défaut) : introduction et rubriques repliables, celles qui révèlent l'histoire sont signalées ; liens IMDb, TMDB, SensCritique, Rotten Tomatoes et Fandom.
 - **Vidéos YouTube** dans chaque fiche : lore expliqué, théories, actus. Avec une clé API YouTube gratuite (réglages) elles se lisent dans l'application ; sans clé, la recherche s'ouvre dans YouTube.
 - **Bandes-annonces à venir** : films et séries attendus, classés par popularité.

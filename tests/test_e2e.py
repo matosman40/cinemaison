@@ -622,6 +622,12 @@ def main():
     assert [x["title"] for x in ana["directed"]] == ["Film"] and ana["acted"] == [] and ana["biography"] == "Bio"
     saison = sheets.season(555, 3)
     assert [e["number"] for e in saison["episodes"]] == [1, 2], saison
+    assert saison["episodes"][0]["writers"] == [] and fiche["writers"] == [] and ana["written"] == []
+    crew = [{"id": 1, "name": "A", "job": "Director"}, {"id": 2, "name": "B", "job": "Teleplay"}, {"id": 2, "name": "B", "job": "Story"}]
+    assert [p["name"] for p in sheets.credited(crew, sheets.WRITING)] == ["B"]
+    totals = sheets.over_series([{"id": 1, "name": "A", "jobs": [{"job": "Writer", "episode_count": 2}]},
+                                 {"id": 2, "name": "B", "jobs": [{"job": "Story", "episode_count": 3}, {"job": "Writer", "episode_count": 4}]}], sheets.WRITING)
+    assert [(p["name"], p["episodes"]) for p in totals] == [("B", 7), ("A", 2)], totals
 
     # catégories : filtres propres, avec ou sans limite aux abonnements
     seen_params = []

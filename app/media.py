@@ -65,9 +65,29 @@ def certificate(cfg, kind, data):
     return ""
 
 
+WRITING = ("Writer", "Screenplay", "Teleplay", "Story", "Scenario Writer")
+SOURCE = ("Novel", "Book", "Comic Book", "Characters", "Original Story")
+
+
+def credited(crew, jobs):
+    """Les personnes de l'équipe ayant l'un de ces postes, une seule fois chacune."""
+    unique = {p["id"]: p for p in crew if p.get("job") in jobs}
+    return [{"id": p["id"], "name": p["name"], "photo": pic(p.get("profile_path"))} for p in unique.values()]
+
+
+def over_series(crew, jobs):
+    """Sur toute une série : qui a tenu ces postes, et sur combien d'épisodes (les plus présents d'abord)."""
+    found = []
+    for p in crew:
+        count = sum(j.get("episode_count", 0) for j in p.get("jobs", []) if j.get("job") in jobs)
+        if count:
+            found.append({"id": p["id"], "name": p["name"], "photo": pic(p.get("profile_path")), "episodes": count})
+    return sorted(found, key=lambda p: -p["episodes"])[:12]
+
+
 def title(kind, tmdb_id):
     cfg = setup(kind)
-    extra = "content_ratings" if kind == "tv" else "release_dates"
+    extra = "content_ratings,aggregate_credits" if kind == "tv" else "release_dates"
     d = core.tmdb(cfg, f"/{kind}/{int(tmdb_id)}", language="fr-FR", include_image_language="fr,en,null",
                   include_video_language="fr,en,null",
                   append_to_response=f"credits,videos,images,recommendations,watch/providers,{extra}")
@@ -88,7 +108,14 @@ def title(kind, tmdb_id):
     similar = discover.present(cfg, kind, d.get("recommendations", {}).get("results", [])[:12])[0]
     import foryou
     runtime = d.get("runtime") or next(iter(d.get("episode_run_time") or []), 0)
-    return {**foryou.flag([card])[0], "wished": wish.has(kind, tmdb_id),
+    if kind == "tv":
+        crew = d.get("aggregate_credits", {}).get("crew", [])
+        directing, writers = over_series(crew, ("Director",)), over_series(crew, WRITING)
+        authors = over_series(crew, SOURCE)
+    else:
+        crew = credits.get("crew", [])
+        directing, writers, authors = [], credited(crew, WRITING), credited(crew, SOURCE)
+    return {**foryou.flag([card])[0], "directing": directing, "writers": writers, "authors": authors, "wished": wish.has(kind, tmdb_id),
             "original": d.get("original_title") or d.get("original_name", ""),
             "tagline": d.get("tagline", ""), "runtime": runtime, "certificate": certificate(cfg, kind, d),
             "genres": [g["name"] for g in d.get("genres", [])],
@@ -109,7 +136,9 @@ def season(tmdb_id, number):
     return {"summary": d.get("overview", ""), "episodes": [
         {"number": e.get("episode_number"), "name": e.get("name", ""), "date": e.get("air_date") or "",
          "summary": e.get("overview", ""), "still": pic(e.get("still_path"), "w300"), "runtime": e.get("runtime") or 0,
-         "rating": e.get("vote_average") if e.get("vote_count", 0) >= 5 else None}
+         "rating": e.get("vote_average") if e.get("vote_count", 0) >= 5 else None,
+         "directors": credited(e.get("crew", []), ("Director",)), "writers": credited(e.get("crew", []), WRITING),
+         "guests": [{"id": p["id"], "name": p["name"]} for p in e.get("guest_stars", [])[:5]]}
         for e in d.get("episodes", [])]}
 
 
@@ -150,6 +179,7 @@ def person(person_id):
     return {"name": info.get("name", ""), "photo": pic(info.get("profile_path"), "h632"),
             "biography": biography, "born": info.get("birthday") or "", "place": info.get("place_of_birth") or "",
             "directed": works([x for x in credits.get("crew", []) if x.get("job") in ("Director", "Creator")]),
+            "written": works([x for x in credits.get("crew", []) if x.get("job") in WRITING + SOURCE]),
             "music": works([x for x in credits.get("crew", []) if x.get("job") in ("Original Music Composer", "Music")]),
             "acted": works(credits.get("cast", []))}
 

@@ -392,3 +392,5 @@ details.wiki p{margin:0;padding:0 12px 12px}
 .wikiText{white-space:pre-line;line-height:1.55;overflow-wrap:anywhere}
 .tags.links a{display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:99px;background:var(--surface);color:var(--text);font-size:14px;text-decoration:none}
 details.wiki,.tags.links a{border:1px solid color-mix(in srgb,var(--text) 16%,transparent)}
+.crew{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;margin-top:6px;font-size:13px}
+.crew button{width:auto;min-height:32px;padding:0 10px;border-radius:99px;font-size:13px;font-weight:600;background:none;color:var(--text);border:1px solid color-mix(in srgb,var(--text) 18%,transparent)}
