@@ -1,4 +1,5 @@
 """Test de bout en bout avec de faux serveurs Plex, Radarr, Sonarr et TMDB."""
+import gzip
 import json
 import os
 import sys
@@ -87,6 +88,26 @@ class Fake(BaseHTTPRequestHandler):
             return mc(Metadata=[{"ratingKey": 1, "title": "Vu", "summary": "Un resume.", "Role": [{"tag": "Actrice", "role": "Elle"}]}])
         if p == "/radarr/api/v3/config/mediamanagement":
             return self.send({"id": 1, "recycleBin": "", "autre": True})
+        if p == "/tmdb/search/multi":
+            return self.send({"results": [{"media_type": "movie", "id": 102, "title": "SurCanal",
+                                           "release_date": "2020-01-01", "overview": "x", "poster_path": None},
+                                          {"media_type": "person", "id": 1, "name": "Quelqu'un"}]})
+        if p == "/tmdb/movie/102":
+            return self.send({"title": "SurCanal", "release_date": "2020-01-01"})
+        if p == "/search":
+            return mc(Metadata=[])
+        if p == "/imdb":
+            data = gzip.compress(b"tconst\taverageRating\tnumVotes\ntt1\t6.1\t900\ntt2\t8.4\t5000\n")
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            return self.wfile.write(data)
+        if p == "/tmdb/discover/movie":
+            return self.send({"total_pages": 1, "results": [
+                {"id": 102, "title": "SurCanal", "release_date": "2020-01-01"},
+                {"id": 900, "title": "Mieux", "release_date": "2024-05-02"}]})
+        if p.endswith("/external_ids"):
+            return self.send({"imdb_id": "tt1" if "/102/" in p else "tt2"})
         if p == "/accounts":
             return mc(Account=[{"id": 0, "name": ""}, {"id": 1, "name": "Papa"}, {"id": 2, "name": "Maman"}])
         if p in ("/tmdb/watch/providers/movie", "/tmdb/watch/providers/tv"):
@@ -102,7 +123,7 @@ class Fake(BaseHTTPRequestHandler):
             return self.send([])
         if p == "/radarr/api/v3/movie":
             return self.send([{"id": i, "tmdbId": 100 + i, "tags": [],
-                               "movieFile": {"id": 700 + i, "size": 5000,
+                               "hasFile": True, "movieFile": {"id": 700 + i, "size": 5000,
                                              "relativePath": MOVIES[i - 1]["title"] + ".mkv"}} for i in range(1, 7)])
         if p == "/sonarr/api/v3/tag":
             return self.send([])
@@ -132,7 +153,7 @@ def main():
     fake = ThreadingHTTPServer(("127.0.0.1", 0), Fake)
     threading.Thread(target=fake.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{fake.server_port}"
-    os.environ.update(DATA_DIR=tempfile.mkdtemp(), TMDB_URL=base + "/tmdb")
+    os.environ.update(DATA_DIR=tempfile.mkdtemp(), TMDB_URL=base + "/tmdb", IMDB_URL=base + "/imdb")
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app"))
     import core
 
@@ -178,6 +199,21 @@ def main():
     core.run()
     assert "SurCanal (2020)" not in titles(), titles()
     core.save_config({"providers": [381]})
+
+    # onglet « Où le voir ? »
+    core.save_config({"providers": [381]})
+    found = core.search("canal")
+    assert [(r["title"], r["year"]) for r in found] == [("SurCanal", "2020")], found
+    w = core.where("movie", "102")
+    assert w["included"] == ["Canal+"] and w["other"] == [] and w["server"] is True, w
+
+    # Découvrir : classement par note IMDb, masquage de ce qu'on a déjà
+    import discover
+    d = discover.discover({"type": "movie", "sort": "imdb"})
+    assert [(x["title"], x["imdb"], x["owned"]) for x in d["items"]] == [
+        ("Mieux", 8.4, False), ("SurCanal", 6.1, True)], d
+    assert [x["title"] for x in discover.discover({"hide": "1"})["items"]] == ["Mieux"]
+    assert [x["title"] for x in discover.discover({"min": "7"})["items"]] == ["Mieux"]
 
     # fiche détaillée
     core.save_config({"live": False})

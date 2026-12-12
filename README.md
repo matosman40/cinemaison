@@ -8,6 +8,14 @@ Application web (Docker) pensée pour le téléphone, qui supprime de ton serveu
 
 Un titre est candidat s'il remplit **au moins une** des règles cochées.
 
+L'onglet **Découvrir** liste les films et séries inclus dans tes abonnements, triés par note IMDb, date
+de sortie ou popularité, avec filtres (plateforme, genre, année, note). Une recherche indique où voir un
+titre (abonnement, gratuit, location, achat) et s'il est déjà sur ton serveur.
+
+Les notes viennent des [jeux de données non commerciaux d'IMDb](https://developer.imdb.com/non-commercial-datasets/),
+téléchargés chaque semaine, pour un usage personnel uniquement. Information courtesy of IMDb
+(https://www.imdb.com). Used with permission.
+
 ## Installer sur CasaOS
 
 Le dépôt doit être **public** (il ne contient aucun mot de passe ni clé).

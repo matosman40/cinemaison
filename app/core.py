@@ -361,6 +361,81 @@ def folders(app, path):
             "folders": [{"name": d["name"], "path": d["path"]} for d in data.get("directories", [])]}
 
 
+def search(query):
+    """Recherche de films et séries (TMDB), pour l'onglet « Où le voir ? »."""
+    cfg = config()
+    if not cfg["tmdb_key"]:
+        raise RuntimeError("Saisis la clé TMDB dans les réglages.")
+    if not query.strip():
+        return []
+    data = tmdb(cfg, "/search/multi", query=query.strip(), language="fr-FR", include_adult="false")
+    out = []
+    for r in data.get("results", []):
+        if r.get("media_type") not in ("movie", "tv"):
+            continue
+        poster = r.get("poster_path")
+        out.append({"type": r["media_type"], "id": r["id"],
+                    "title": r.get("title") or r.get("name", ""),
+                    "year": (r.get("release_date") or r.get("first_air_date") or "")[:4],
+                    "summary": r.get("overview", ""),
+                    "poster": "https://image.tmdb.org/t/p/w185" + poster if poster else ""})
+    return out[:12]
+
+
+def where(kind, tmdb_id):
+    """Offres légales dans le pays choisi et présence sur le serveur."""
+    if kind not in ("movie", "tv"):
+        raise RuntimeError("Type inconnu.")
+    cfg = config()
+    tmdb_id = int(tmdb_id)
+    data = tmdb(cfg, f"/{kind}/{tmdb_id}/watch/providers")
+    offers = data.get("results", {}).get(cfg["region"], {})
+
+    def names(*groups, mine=None):
+        return sorted({p["provider_name"] for g in groups for p in offers.get(g, [])
+                       if mine is None or (p["provider_id"] in cfg["providers"]) == mine})
+
+    info = tmdb(cfg, f"/{kind}/{tmdb_id}", language="fr-FR", append_to_response="external_ids")
+    return {"included": names("flatrate", mine=True), "other": names("flatrate", mine=False),
+            "free": names("free", "ads"), "rent": names("rent"), "buy": names("buy"),
+            "server": on_server(cfg, kind, tmdb_id, info)}
+
+
+def on_server(cfg, kind, tmdb_id, info):
+    """True / False, ou None si aucun service n'a pu répondre."""
+    answered = False
+    try:                                   # Radarr / Sonarr : identification sûre
+        if kind == "movie" and cfg["radarr_url"]:
+            found = arr_client("radarr").call("GET", "movie", tmdbId=tmdb_id)
+            answered = True
+            if any(m.get("tmdbId") == tmdb_id and m.get("hasFile") for m in found):
+                return True
+        tvdb_id = info.get("external_ids", {}).get("tvdb_id")
+        if kind == "tv" and tvdb_id and cfg["sonarr_url"]:
+            found = arr_client("sonarr").call("GET", "series", tvdbId=tvdb_id)
+            answered = True
+            if any(s.get("tvdbId") == tvdb_id and s.get("statistics", {}).get("episodeFileCount")
+                   for s in found):
+                return True
+    except RuntimeError:
+        pass
+    try:                                   # Plex : voit aussi les fichiers JDownloader
+        if cfg["plex_url"]:
+            wanted = {str(info.get(k, "")).casefold()
+                      for k in ("title", "name", "original_title", "original_name")} - {""}
+            year = (info.get("release_date") or info.get("first_air_date") or "")[:4]
+            plex_type = "movie" if kind == "movie" else "show"
+            for title in [info.get("title") or info.get("name", "")]:
+                for m in Plex(cfg).call("/search", query=title).get("Metadata", []):
+                    if (m.get("type") == plex_type and str(m.get("title", "")).casefold() in wanted
+                            and str(m.get("year", "")) == year):
+                        return True
+            answered = True
+    except RuntimeError:
+        pass
+    return False if answered else None
+
+
 class Scanner:
     def __init__(self, cfg):
         self.cfg = cfg

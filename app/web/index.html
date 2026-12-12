@@ -54,6 +54,8 @@ details summary{font-weight:700;min-height:32px;cursor:pointer}
 .list{max-height:280px;overflow:auto}
 pre{white-space:pre-wrap;font-size:12px;margin:0}
 textarea{font:inherit;width:100%;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}
+.filters{display:grid;grid-template-columns:1fr 1fr;gap:8px}.filters .sw{grid-column:1/-1}
+.imdb{display:inline-block;background:#f5c518;color:#111;font-weight:700;font-size:12px;border-radius:6px;padding:2px 7px;margin:4px 4px 0 0}
 .line{display:flex;gap:8px}.line button{flex:none;width:52px}
 .pick{flex:none;align-self:center;width:44px;min-height:44px;border-radius:50%;padding:0;background:var(--line)}
 .sel .pick{background:var(--acc);color:#161100}
@@ -164,6 +166,26 @@ textarea{font:inherit;width:100%;padding:10px 12px;border-radius:12px;border:1px
 </form>
 </section>
 
+<section id="where" hidden>
+  <form class="card" id="searchForm">
+    <label class="f" style="margin-top:0">Chercher un titre</label>
+    <div class="line"><input type="search" id="query" enterkeyhint="search" placeholder="Film ou série"><button class="pri">OK</button></div>
+  </form>
+  <div class="card filters" id="filters">
+    <select id="dType" aria-label="Type"><option value="movie">Films</option><option value="tv">Séries</option></select>
+    <select id="dSort" aria-label="Tri"><option value="imdb">Note IMDb</option><option value="date">Date de sortie</option><option value="popular">Popularité</option></select>
+    <select id="dPlatform" aria-label="Plateforme"><option value="">Mes abonnements</option></select>
+    <select id="dGenre" aria-label="Genre"><option value="">Tous les genres</option></select>
+    <select id="dMin" aria-label="Note minimale"><option value="">Toute note</option><option value="6">IMDb 6 et +</option><option value="7">IMDb 7 et +</option><option value="8">IMDb 8 et +</option></select>
+    <select id="dYear" aria-label="Année"><option value="">Toute année</option></select>
+    <label class="sw">Masquer ce que j'ai déjà<input type="checkbox" id="dHide" checked></label>
+  </div>
+  <p class="mut" id="dInfo"></p>
+  <div id="results"></div>
+  <button class="wide" id="more" hidden>Voir plus</button>
+  <p class="mut">Disponibilité : JustWatch, via TMDB. Information courtesy of IMDb (https://www.imdb.com). Used with permission.</p>
+</section>
+
 <section id="kept" hidden><div id="keptList"></div></section>
 <section id="journal" hidden><div class="card"><pre id="log"></pre></div></section>
 </main>
@@ -172,6 +194,7 @@ textarea{font:inherit;width:100%;padding:10px 12px;border-radius:12px;border:1px
 
 <nav id="nav" hidden>
   <button data-tab="clean" class="on"><span>🧹</span>Nettoyer</button>
+  <button data-tab="where"><span>🔎</span>Découvrir</button>
   <button data-tab="kept"><span>🔒</span>Protégés</button>
   <button data-tab="journal"><span>📋</span>Journal</button>
   <button data-tab="settings"><span>⚙️</span>Réglages</button>
@@ -185,6 +208,7 @@ function toast(text) {
   $("#toast").textContent = text; $("#toast").hidden = false;
   clearTimeout(toast.t); toast.t = setTimeout(() => $("#toast").hidden = true, 3500);
 }
+const guard = fn => async e => { e?.preventDefault(); try { await fn(e); } catch (err) { toast(err.message); } };
 function show(logged) { $("#login").hidden = logged; $("#app").hidden = $("#nav").hidden = !logged; }
 async function api(path, body) {
   const r = await fetch(path, body === undefined ? {} : {method: "POST",
@@ -270,6 +294,91 @@ async function openSheet(i) {
     text(`${gb(d.size)}${whenText(i)}`, "mut"), ...d.files.map(f => text(f, "mut")),
     pick, keep, i.show_rk ? keepShow : "");
 }
+async function openWhere(r) {
+  sheet(el("p", {textContent: "Chargement…"}));
+  $("#panel").scrollTop = 0;
+  let d;
+  try { d = await api(`/api/where?type=${r.type}&id=${r.id}`); }
+  catch (e) { return sheet(el("p", {textContent: e.message})); }
+  if ($("#sheet").hidden) return;
+  const block = (label, list) => list.length ? el("div", {}, el("h3", {textContent: label}),
+    ...list.map(n => el("span", {className: "tag", textContent: n}))) : "";
+  const nothing = !(d.included.length || d.other.length || d.free.length || d.rent.length || d.buy.length);
+  sheet(el("div", {style: "height:64px"}), el("h2", {textContent: r.title + (r.year ? ` (${r.year})` : "")}),
+    el("p", {textContent: d.server === null ? "Serveur : impossible à vérifier" : d.server ? "✅ Déjà sur ton serveur" : "Pas trouvé sur ton serveur"}),
+    block("Inclus dans tes abonnements", d.included), block("Gratuit ou avec publicité", d.free),
+    block("Autres abonnements", d.other), block("Location", d.rent), block("Achat", d.buy),
+    nothing ? el("p", {textContent: "Aucune offre référencée pour le moment."}) : "",
+    r.type === "tv" ? el("p", {className: "mut", textContent: "Pour une série, l'offre peut varier selon la saison."}) : "",
+    el("p", {textContent: r.summary}));
+}
+function titleRow(r) {
+  const icon = r.type === "movie" ? "🎬" : "📺";
+  const poster = el("div", {className: "poster"}, r.poster ? el("img", {src: r.poster, alt: "", loading: "lazy"}) : icon);
+  const date = r.date ? new Date(r.date + "T12:00:00").toLocaleDateString("fr-FR") : r.year;
+  const row = el("div", {className: "item"}, poster, el("div", {className: "info"}, el("b", {textContent: r.title}),
+    el("div", {className: "mut", textContent: [date, r.type === "movie" ? "Film" : "Série"].filter(Boolean).join(" · ")}),
+    el("div", {}, r.imdb ? el("span", {className: "imdb", textContent: "IMDb " + r.imdb.toFixed(1)}) : "",
+      r.owned ? el("span", {className: "tag", textContent: "Sur ton serveur"}) : ""),
+    el("div", {className: "mut sum", textContent: r.summary})));
+  row.onclick = () => openWhere(r);
+  return row;
+}
+let dPage = 1, dRequest = 0, dReady = false;
+async function loadDiscover(more) {
+  const ticket = ++dRequest;           // seule la dernière demande s'affiche
+  dPage = more ? dPage + 1 : 1;
+  if (!more) $("#results").replaceChildren(el("p", {className: "mut", textContent: "Chargement… (un peu long la première fois)"}));
+  $("#more").hidden = true; $("#dInfo").textContent = "";
+  const query = new URLSearchParams({type: $("#dType").value, sort: $("#dSort").value, providers: $("#dPlatform").value,
+    genre: $("#dGenre").value, min: $("#dMin").value, year: $("#dYear").value, hide: $("#dHide").checked ? "1" : "0", page: dPage});
+  let d;
+  try { d = await api("/api/discover?" + query); }
+  catch (e) { if (ticket === dRequest) $("#results").replaceChildren(el("p", {className: "mut", textContent: e.message})); return; }
+  if (ticket !== dRequest) return;
+  const rows = d.items.map(titleRow);
+  if (more) $("#results").append(...rows);
+  else $("#results").replaceChildren(...(rows.length ? rows : [el("p", {className: "mut", textContent: "Aucun titre avec ces filtres."})]));
+  $("#more").hidden = !d.more;
+  $("#dInfo").textContent = !d.rated ? "Notes IMDb indisponibles pour le moment."
+    : $("#dSort").value === "imdb" ? "Classement IMDb établi parmi les 100 titres les mieux notés sur TMDB." : "";
+}
+async function loadGenres() {
+  try {
+    const list = await api("/api/genres?type=" + $("#dType").value);
+    $("#dGenre").replaceChildren(el("option", {value: "", textContent: "Tous les genres"}),
+      ...list.map(g => el("option", {value: g.id, textContent: g.name})));
+  } catch (e) { /* le filtre reste sur « tous » */ }
+}
+async function initDiscover() {
+  if (!dReady) {
+    dReady = true;
+    for (let y = new Date().getFullYear(); y >= 1980; y -= y > 2020 ? 1 : 10)
+      $("#dYear").append(el("option", {value: y, textContent: "Depuis " + y}));
+    loadGenres();
+    try {
+      const list = await api("/api/providers");
+      const brands = [...new Set(list.map(p => p.brand).filter(Boolean))];
+      $("#dPlatform").append(...brands.map(b => el("option", {textContent: b,
+        value: list.filter(p => p.brand === b).map(p => p.id).join(",")})));
+    } catch (e) { dReady = false; }
+  }
+  loadDiscover();
+}
+document.querySelectorAll("#filters select, #dHide").forEach(f => f.onchange = () => {
+  if (f.id === "dType") { $("#dGenre").value = ""; loadGenres(); }
+  loadDiscover();
+});
+$("#more").onclick = guard(() => loadDiscover(true));
+$("#searchForm").onsubmit = guard(async () => {
+  $("#query").blur();
+  if (!$("#query").value.trim()) return loadDiscover();
+  const ticket = ++dRequest;
+  $("#more").hidden = true; $("#dInfo").textContent = "Résultats de la recherche (vide le champ puis OK pour revenir).";
+  const list = await api("/api/search?q=" + encodeURIComponent($("#query").value));
+  if (ticket !== dRequest) return;
+  $("#results").replaceChildren(...(list.length ? list.map(titleRow) : [el("p", {className: "mut", textContent: "Aucun résultat."})]));
+});
 async function browse(app, path) {
   const d = await api(`/api/folders?app=${app}&path=` + encodeURIComponent(path));
   const go = (label, target) => { const b = el("button", {type: "button", className: "wide", textContent: label}); b.onclick = guard(() => browse(app, target)); return b; };
@@ -414,7 +523,6 @@ async function save() {
   await refresh(); await fillSettings();
   return true;
 }
-const guard = fn => async e => { e?.preventDefault(); try { await fn(e); } catch (err) { toast(err.message); } };
 
 let firstTime = false;
 $("#loginForm").onsubmit = guard(async () => {
@@ -457,6 +565,7 @@ function open_(name) {
   document.querySelectorAll("section").forEach(s => s.hidden = s.id !== name);
   scrollTo(0, 0);
   if (name === "settings") fillSettings();
+  if (name === "where") initDiscover();
 }
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => open_(b.dataset.tab));
 $("#goSettings").onclick = () => open_("settings");

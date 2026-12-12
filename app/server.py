@@ -12,6 +12,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 import urllib.request
 
 import core
+import discover
 
 # facultatif : impose le mot de passe ; sinon il est créé à la première ouverture
 ENV_PASSWORD = os.environ.get("APP_PASSWORD", "")
@@ -161,6 +162,14 @@ class Handler(BaseHTTPRequestHandler):
                 self.image(q.get("p", ""), size("w", 160), size("h", 240))
             elif url.path == "/api/details":
                 self.reply(200, core.details(q.get("k", "")))
+            elif url.path == "/api/discover":
+                self.reply(200, discover.discover(q))
+            elif url.path == "/api/genres":
+                self.reply(200, discover.genres(q.get("type", "")))
+            elif url.path == "/api/search":
+                self.reply(200, core.search(q.get("q", "")))
+            elif url.path == "/api/where":
+                self.reply(200, core.where(q.get("type", ""), q.get("id", "0")))
             elif url.path == "/api/libraries":
                 self.reply(200, core.libraries())
             elif url.path == "/api/recycle":
