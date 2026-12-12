@@ -16,6 +16,12 @@ Les notes viennent des [jeux de données non commerciaux d'IMDb](https://develop
 téléchargés chaque semaine, pour un usage personnel uniquement. Information courtesy of IMDb
 (https://www.imdb.com). Used with permission.
 
+## Mes films : faire le tri
+
+Tous les films du serveur (y compris ceux hors Radarr), avec les notes IMDb, TMDB, Rotten Tomatoes et Metacritic quand elles existent. Tri par note, date de sortie, date d'ajout, dernier visionnage, taille, durée ou titre ; recherche par titre, acteur principal, réalisateur, genre ou année ; filtres « mal notés », « jamais vus », « doublons », etc. Chaque fiche propose les critiques disponibles et des liens vers IMDb, AlloCiné et SensCritique.
+
+La suppression à la sélection respecte le mode simulation, les titres gardés, les dossiers protégés, la lecture en cours et le plafond par exécution. Les films hors Radarr ne sont supprimables que si le réglage correspondant est activé.
+
 ## Accueil : les sorties du jour et de la semaine
 
 Films sortis aujourd'hui ou ces 7 derniers jours, au cinéma, en VOD ou dans vos abonnements (avec les séries qui ont un nouvel épisode), avec la note IMDb (à défaut la note TMDB, indiquée comme telle). La date est celle de la sortie du titre, pas celle de son arrivée sur la plateforme.

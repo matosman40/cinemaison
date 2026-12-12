@@ -137,6 +137,167 @@ function tile(r) {
 }
 const skeletons = n => Array.from({length: n}, () => el("div", {className: "tile"}, el("div", {className: "cover sk"})));
 
+/* ---------- mes films ---------- */
+let lib = null, libPreset = "all", libAsc = true, libShown = 60, libBusy = false;
+const picked = new Set();
+const score = m => m.imdb || m.tmdb || m.audience || null;
+const plain = s => String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const day = v => v ? new Date(typeof v === "number" ? v * 1000 : v + "T12:00:00").toLocaleDateString("fr-FR") : "";
+
+function badges(m) {
+  const out = [];
+  if (m.imdb) out.push(el("span", {className: "score imdb", textContent: "IMDb " + m.imdb.toFixed(1)}));
+  if (m.tmdb) out.push(el("span", {className: "score", textContent: "TMDB " + m.tmdb.toFixed(1)}));
+  if (m.rt) out.push(el("span", {className: "score", textContent: "Rotten " + Math.round(m.rt) + " %"}));
+  if (m.meta) out.push(el("span", {className: "score", textContent: "Metacritic " + Math.round(m.meta)}));
+  if (!m.imdb && !m.tmdb && m.audience) out.push(el("span", {className: "score", textContent: "Public " + m.audience.toFixed(1)}));
+  if (m.mine) out.push(el("span", {className: "score mine", textContent: "Ma note " + m.mine}));
+  return out.length ? out : [chip("Sans note")];
+}
+
+async function loadLibrary() {
+  if (libBusy) return;
+  libBusy = true;
+  $("#libSummary").textContent = "Lecture de ta bibliothèque… (plus long la première fois)";
+  $("#libList").replaceChildren(el("div", {className: "row sk tall"}), el("div", {className: "row sk tall"}), el("div", {className: "row sk tall"}));
+  try {
+    lib = await api("/api/library");
+  } catch (e) {
+    $("#libSummary").textContent = "";
+    return $("#libList").replaceChildren(empty(e.message));
+  } finally { libBusy = false; }
+  picked.clear();
+  const fill = (select, values, label = v => v) => {
+    const first = select.options[0], old = select.value;
+    select.replaceChildren(first, ...values.map(v => el("option", {value: v, textContent: label(v)})));
+    select.value = old;
+  };
+  fill($("#libGenre"), [...new Set(lib.movies.flatMap(m => m.genres))].sort((a, b) => a.localeCompare(b, "fr")));
+  fill($("#libDecade"), [...new Set(lib.movies.filter(m => m.year).map(m => Math.floor(m.year / 10) * 10))].sort((a, b) => b - a), v => `Années ${v}`);
+  fill($("#libQuality"), [...new Set(lib.movies.map(m => m.quality).filter(Boolean))].sort(), v => /^\d+$/.test(v) ? v + "p" : v.toUpperCase());
+  drawLibrary();
+}
+
+function libFiltered() {
+  const words = plain($("#libQuery").value).split(/\s+/).filter(Boolean);
+  const genre = $("#libGenre").value, decade = +$("#libDecade").value, quality = $("#libQuality").value;
+  const min = +$("#libMin").value, max = +$("#libMax").value, month = Date.now() / 1000 - 30 * 86400;
+  const preset = {all: () => true, bad: m => score(m) !== null && score(m) < 6, never: m => !m.watched, seen: m => m.watched,
+    big: m => m.size > 1e10, recent: m => m.added > month, dup: m => m.duplicate, abo: m => m.streaming.length, kept: m => m.blocked.startsWith("Gardé")}[libPreset];
+  const key = $("#libSort").value;
+  const value = m => key === "note" ? score(m) : key === "title" ? m.title : m[key];
+  return lib.movies.filter(m => {
+    if (!preset(m) || genre && !m.genres.includes(genre) || quality && m.quality !== quality) return false;
+    if (decade && !(m.year >= decade && m.year < decade + 10)) return false;
+    if (min && !(score(m) >= min) || max && !(score(m) !== null && score(m) < max)) return false;
+    if (!words.length) return true;
+    const text = plain([m.title, m.original, m.year, ...m.genres, ...m.directors, ...m.actors].join(" "));
+    return words.every(w => text.includes(w));
+  }).sort((a, b) => {
+    const x = value(a), y = value(b);
+    if (!x || !y) return (x ? -1 : 0) + (y ? 1 : 0);          // sans valeur : toujours à la fin
+    const d = typeof x === "string" ? x.localeCompare(y, "fr") : x - y;
+    return (libAsc ? d : -d) || a.title.localeCompare(b.title, "fr");
+  });
+}
+
+function libRow(m) {
+  const poster = el("div", {className: "thumb"}, picture(img(m.thumb, 200, 300), "", icon("film")));
+  const facts = [m.year, gb(m.size), m.watched ? "vu" : "jamais vu"].filter(Boolean).join(", ");
+  const extra = {released: m.released && "Sorti le " + day(m.released), added: m.added && "Ajouté le " + day(m.added),
+    lastView: m.lastView && "Vu le " + day(m.lastView), minutes: m.minutes && m.minutes + " min"}[$("#libSort").value];
+  const pick = el("button", {type: "button", className: "pick", ariaLabel: "Sélectionner " + m.title, ariaPressed: picked.has(m.id), disabled: !!m.blocked, title: m.blocked}, icon("check"));
+  const row = el("article", {className: "row" + (picked.has(m.id) ? " sel" : ""), tabIndex: 0}, poster,
+    el("div", {className: "info"}, el("h3", {textContent: m.title}), el("p", {className: "mut", textContent: facts}),
+      extra ? el("p", {className: "mut", textContent: extra}) : "", el("div", {className: "tags"}, ...badges(m)),
+      m.blocked ? el("p", {className: "why", textContent: m.blocked}) : ""), pick);
+  pick.onclick = e => { e.stopPropagation(); togglePick(m); row.classList.toggle("sel", picked.has(m.id)); pick.ariaPressed = picked.has(m.id); };
+  row.onclick = () => openMovie(m);
+  row.onkeydown = e => { if (e.key === "Enter" && e.target === row) openMovie(m); };
+  return row;
+}
+
+function drawBar() {
+  const size = lib.movies.filter(m => picked.has(m.id)).reduce((a, m) => a + m.size, 0);
+  $("#libActions").hidden = !picked.size;
+  $("#libDelete").textContent = `${lib.live ? "Supprimer" : "Simuler"} ${picked.size} (${gb(size)})`;
+}
+function togglePick(m) { picked.has(m.id) ? picked.delete(m.id) : picked.add(m.id); drawBar(); }
+
+function drawLibrary() {
+  if (!lib) return;
+  const list = libFiltered(), total = lib.movies.reduce((a, m) => a + m.size, 0);
+  $("#libSummary").textContent = `${lib.movies.length} film(s), ${gb(total)}` + (lib.live ? "" : ". Mode simulation : rien ne sera effacé.");
+  const names = {title: ["A à Z", "Z à A"], released: ["Plus anciens", "Plus récents"], added: ["Plus anciens", "Plus récents"], lastView: ["Plus anciens", "Plus récents"], size: ["Plus petits", "Plus gros"], minutes: ["Plus courts", "Plus longs"]};
+  $("#libDir").textContent = (names[$("#libSort").value] || ["Pires d'abord", "Meilleurs d'abord"])[libAsc ? 0 : 1];
+  $("#libCount").textContent = `${list.length} résultat(s), ${gb(list.reduce((a, m) => a + m.size, 0))}`;
+  $("#libList").replaceChildren(...(list.length ? list.slice(0, libShown).map(libRow) : [empty("Aucun film avec cette recherche. Efface un filtre.")]));
+  $("#libNext").hidden = list.length <= libShown;
+  drawBar();
+}
+const redraw = () => { libShown = 60; drawLibrary(); };
+
+async function openMovie(m) {
+  const line = (label, value) => value ? el("p", {}, el("span", {className: "mut", textContent: label + " : "}), value) : "";
+  const reviews = el("div", {});
+  const load = button("Lire les critiques", "wide", async () => {
+    load.disabled = true; load.textContent = "Recherche des critiques…";
+    try {
+      const d = await api("/api/reviews?k=" + m.id);
+      load.remove();
+      reviews.replaceChildren(...(d.reviews.length ? d.reviews.map(r => el("article", {className: "review"},
+          el("h4", {textContent: `${r.author} (${r.source}${r.rating ? ", " + r.rating + "/10" : ""})`}), el("p", {textContent: r.text})))
+        : [el("p", {className: "mut", textContent: "Aucune critique écrite trouvée. Essaie les sites ci-dessous."})]),
+        el("div", {className: "links"}, ...d.links.map(l => el("a", {href: l.url, target: "_blank", rel: "noopener noreferrer", textContent: "Voir sur " + l.name}))));
+    } catch (e) { load.disabled = false; load.textContent = "Réessayer les critiques"; toast(e.message); }
+  });
+  const select = button(picked.has(m.id) ? "Retirer de la sélection" : "Sélectionner pour suppression", "wide pri", () => { togglePick(m); closeSheet(); drawLibrary(); });
+  select.disabled = !!m.blocked;
+  const keep = button(m.kept ? "Ne plus garder" : "Garder ce film", "wide", guard(async () => {
+    await api("/api/protect", {key: "movie:" + m.id, title: m.title, on: !m.kept});
+    closeSheet(); await refresh(); await loadLibrary();
+  }));
+  sheet(picture(img(m.art, 960, 540), "art", el("div", {className: "gap"})), el("h2", {textContent: m.title}),
+    el("p", {className: "mut", textContent: [m.original !== m.title && m.original, m.released ? day(m.released) : m.year, m.minutes && m.minutes + " min", m.genres.join(", ")].filter(Boolean).join(", ")}),
+    el("div", {className: "tags"}, ...badges(m)), el("p", {textContent: m.summary || "Pas de résumé."}),
+    line("Réalisation", m.directors.join(", ")), line("Avec", m.actors.join(", ")),
+    line("Fichier", [gb(m.size), m.quality && (/^\d+$/.test(m.quality) ? m.quality + "p" : m.quality), m.copies > 1 && m.copies + " versions"].filter(Boolean).join(", ")),
+    line("Ajouté le", day(m.added)), line("Visionnage", m.watched ? "vu" + (m.lastView ? " le " + day(m.lastView) : "") : "jamais vu"),
+    line("Disponible sur", m.streaming.join(", ")), m.blocked ? el("p", {className: "why", textContent: m.blocked}) : "",
+    select, keep, load, reviews);
+  $("#sheet").scrollTop = 0;
+}
+
+$("#libQuery").oninput = redraw;
+["#libGenre", "#libDecade", "#libQuality", "#libMin", "#libMax"].forEach(id => $(id).onchange = redraw);
+$("#libSort").onchange = () => { libAsc = ["note", "imdb", "tmdb", "rt", "meta", "audience", "mine", "title"].includes($("#libSort").value); redraw(); };
+$("#libDir").onclick = () => { libAsc = !libAsc; redraw(); };
+document.querySelectorAll("#libPreset button").forEach(b => b.onclick = () => { libPreset = b.dataset.v; segment($("#libPreset"), libPreset); redraw(); });
+$("#libReset").onclick = () => {
+  for (const id of ["#libQuery", "#libGenre", "#libDecade", "#libQuality", "#libMin", "#libMax"]) $(id).value = "";
+  libPreset = "all"; segment($("#libPreset"), libPreset); redraw();
+};
+$("#libNext").onclick = () => { libShown += 60; drawLibrary(); };
+$("#libReload").onclick = () => loadLibrary();
+$("#libClear").onclick = () => { picked.clear(); drawLibrary(); };
+$("#libDelete").onclick = guard(async () => {
+  const chosen = lib.movies.filter(m => picked.has(m.id));
+  const names = chosen.slice(0, 8).map(m => m.title).join("\n") + (chosen.length > 8 ? `\n… et ${chosen.length - 8} autre(s)` : "");
+  const limit = chosen.length > lib.max ? `Seuls ${lib.max} seront traités (plafond des réglages).\n` : "";
+  if (!confirm(limit + (lib.live ? "Supprimer définitivement ces films ?" : "Simuler la suppression de ces films ?") + "\n\n" + names)) return;
+  $("#libDelete").disabled = true;
+  try {
+    const r = await api("/api/library/delete", {ids: [...picked]});
+    const gone = new Set(r.done);
+    if (!r.simulated) lib.movies = lib.movies.filter(m => !gone.has(m.id));
+    picked.clear(); drawLibrary(); last = ""; refresh();
+    const summary = r.simulated ? `Simulation : ${r.done.length} film(s) auraient été supprimés` : `${r.done.length} film(s) supprimé(s)`;
+    if (!r.refused.length) return toast(summary);
+    sheet(el("div", {className: "gap"}), el("h2", {textContent: summary}), el("h3", {textContent: "Non supprimés"}),
+      ...r.refused.map(x => el("p", {textContent: `${x.title} : ${x.why}`})));
+  } finally { $("#libDelete").disabled = false; }
+});
+
 /* ---------- accueil : sorties du jour et de la semaine ---------- */
 let period = "week", source = "cinema", hTicket = 0;
 async function loadHome() {
@@ -370,6 +531,7 @@ async function save() {
   const libs = [...document.querySelectorAll("#libraries input")];
   if (libs.length) body.skip_libraries = libs.filter(b => !b.checked).map(b => +b.value);
   await api("/api/config", body);
+  lib = null; picked.clear();                    // réglages changés : bibliothèque à relire
   for (const app of ["radarr", "sonarr"]) {
     const input = $("#bin-" + app);
     if (input.dataset.initial !== undefined && input.value !== input.dataset.initial)
@@ -426,6 +588,7 @@ function open_(name) {
   document.startViewTransition ? document.startViewTransition(swap) : swap();
   if (name === "settings") fillSettings();
   if (name === "where") initDiscover();
+  if (name === "films" && !lib) loadLibrary();
 }
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => open_(b.dataset.tab));
 $("#goSettings").onclick = () => open_("settings");

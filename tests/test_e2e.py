@@ -21,7 +21,7 @@ def media(path):
 
 
 def movie(rk, title, tmdb, **kw):
-    return {"ratingKey": rk, "title": title, "year": 2020, "Guid": [{"id": f"tmdb://{tmdb}"}],
+    return {"ratingKey": rk, "title": title, "year": 2020, "Guid": [{"id": f"tmdb://{tmdb}"}, {"id": "imdb://tt2"}],
             "Media": media(f"/m/{title}.mkv"), **kw}
 
 
@@ -228,6 +228,29 @@ def main():
 
     assert core.folders("radarr", "/data")["folders"][0]["name"] == "corbeille"
 
+    # Mes films : notes, protections, simulation puis suppression à la main
+    import library
+    core.save_config({"live": False, "delete_unmanaged": False})
+    films = {m["title"]: m for m in library.movies()["movies"]}
+    assert len(films) == 7 and films["Vu"]["imdb"] == 8.4 and films["Vu"]["watched"], films["Vu"]
+    assert films["Protege"]["blocked"].startswith("Gardé") and "Hors Radarr" in films["JDownloader"]["blocked"]
+    CALLS.clear()
+    PLAYING.append(2)
+    r = library.delete([1, 2, 4, 7, 999])
+    assert r["simulated"] and r["done"] == ["1"] and len(r["refused"]) == 4 and not CALLS, r
+    core.save_config({"live": True})
+    r = library.delete([1, 2, 4, 7])
+    PLAYING.clear()
+    assert r["done"] == ["1"] and [c[0] for c in CALLS] == ["PUT", "DELETE"], (r, CALLS)
+    assert CALLS[1][1] == "/radarr/api/v3/moviefile/701"
+    CALLS.clear()
+    core.save_config({"delete_unmanaged": True, "excluded_paths": "/m/SurCanal.mkv"})
+    r = library.delete([2, 7])
+    assert r["done"] == ["7"] and CALLS == [("DELETE", "/library/metadata/7", None)], (r, CALLS)
+    CALLS.clear()
+    core.save_config({"excluded_paths": "", "live": False})
+    assert library.reviews("1")["links"]
+
     # fiche détaillée
     core.save_config({"live": False})
     core.set_protected("movie:2", "SurCanal", False)
@@ -326,6 +349,8 @@ def main():
         assert status(name)[0] == 200, name
     assert "default-src 'self'" in status("/")[1]["Content-Security-Policy"]
     assert status("/api/releases")[0] == 401
+    assert status("/api/library")[0] == 401
+    assert status("/api/library/delete", {"ids": [1]})[0] == 401
     assert status("/api/state")[0] == 401
     assert status("/api/setup", {"password": "123"})[0] == 500, "mot de passe trop court"
     assert status("/api/setup", {"password": "secret"})[0] == 200

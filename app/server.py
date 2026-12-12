@@ -13,6 +13,7 @@ import urllib.request
 
 import core
 import discover
+import library
 
 # facultatif : impose le mot de passe ; sinon il est créé à la première ouverture
 ENV_PASSWORD = os.environ.get("APP_PASSWORD", "")
@@ -167,6 +168,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.image(q.get("p", ""), size("w", 160), size("h", 240))
             elif url.path == "/api/details":
                 self.reply(200, core.details(q.get("k", "")))
+            elif url.path == "/api/library":
+                self.reply(200, library.movies())
+            elif url.path == "/api/reviews":
+                self.reply(200, library.reviews(q.get("k", "0")))
             elif url.path == "/api/releases":
                 self.reply(200, discover.releases(q))
             elif url.path == "/api/discover":
@@ -246,6 +251,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, {"started": background()})
             elif self.path == "/api/delete":
                 self.reply(200, {"started": background(keys=set(body["keys"]))})
+            elif self.path == "/api/library/delete":
+                self.reply(200, library.delete(body["ids"]))
             elif self.path == "/api/protect":
                 core.set_protected(body["key"], body.get("title", ""), body.get("on", True))
                 self.reply(200, {"ok": True})

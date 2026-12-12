@@ -240,6 +240,8 @@ def guid(item, source):
     for g in item.get("Guid", []):
         if g.get("id", "").startswith(source + "://"):
             value = g["id"].split("://", 1)[1].split("?")[0]
+            if source == "imdb":
+                return value or None
             return int(value) if value.isdigit() else None
     return None
 
@@ -369,8 +371,14 @@ def search(query):
     if not query.strip():
         return []
     data = tmdb(cfg, "/search/multi", query=query.strip(), language="fr-FR", include_adult="false")
+    results = data.get("results", [])
+    if results and results[0].get("media_type") == "person":     # sa filmographie
+        credits = tmdb(cfg, f"/person/{results[0]['id']}/combined_credits", language="fr-FR")
+        jobs = credits.get("cast", []) + [x for x in credits.get("crew", []) if x.get("job") == "Director"]
+        films = {(x.get("media_type"), x["id"]): x for x in jobs}
+        results = sorted(films.values(), key=lambda x: x.get("vote_count", 0), reverse=True) + results[1:]
     out = []
-    for r in data.get("results", []):
+    for r in results:
         if r.get("media_type") not in ("movie", "tv"):
             continue
         poster = r.get("poster_path")
@@ -379,7 +387,7 @@ def search(query):
                     "year": (r.get("release_date") or r.get("first_air_date") or "")[:4],
                     "summary": r.get("overview", ""),
                     "poster": "https://image.tmdb.org/t/p/w185" + poster if poster else ""})
-    return out[:12]
+    return out[:30]
 
 
 def where(kind, tmdb_id):
