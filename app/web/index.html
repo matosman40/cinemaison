@@ -36,6 +36,10 @@
   <button type="button" class="wide pri" id="tonightBtn">Que regarder ce soir ?</button>
   <div id="deckBlock" hidden><h2>Reprendre</h2><div class="rail" id="deckRail"></div></div>
   <div class="cats" id="homeCats"></div>
+  <div id="gemBlock" hidden><h2>Les meilleurs films récents</h2>
+    <div class="seg" id="gemDays" role="group" aria-label="Sortis depuis"><button type="button" data-v="7" aria-pressed="false">7 jours</button><button type="button" data-v="30" aria-pressed="true">1 mois</button><button type="button" data-v="90" aria-pressed="false">3 mois</button><button type="button" data-v="180" aria-pressed="false">6 mois</button></div>
+    <div class="seg" id="gemMin" role="group" aria-label="Note IMDb minimale"><button type="button" data-v="6.5" aria-pressed="false">6,5 et +</button><button type="button" data-v="7" aria-pressed="true">7 et +</button><button type="button" data-v="7.5" aria-pressed="false">7,5 et +</button><button type="button" data-v="8" aria-pressed="false">8 et +</button></div>
+    <p class="mut" id="gemInfo" aria-live="polite"></p><div class="rail" id="gemRail"></div><button type="button" class="wide" id="gemAll">Tout voir</button></div>
   <div id="followBlock" hidden><h2>Tes prochains rendez-vous</h2><div id="followNext"></div></div>
   <div id="trailerBlock" hidden><h2>Bandes-annonces à venir</h2><div class="rail clips" id="trailerRail"></div></div>
   <div id="newsBlock" hidden><h2>Actus cinéma et séries</h2><div id="newsList"></div><button type="button" class="wide" id="newsMore">Plus d'actus</button></div>

@@ -24,6 +24,7 @@ téléchargés chaque semaine, pour un usage personnel uniquement. Information c
 - **Mes alertes** (onglet TV) : PSG, équipe de France de foot, XV de France, Stade Toulousain, Stade Montois, Formule 1… ou n'importe quel mot. Notification ntfy quand le direct est annoncé, le matin même et 30 minutes avant ; les rendez-vous rejoignent le calendrier. Le guide TV couvre 5 jours. On peut aussi suivre un acteur ou un réalisateur depuis sa page.
 - **Catégories sur mesure** : genres voulus et exclus, langue, âge, note, durée, année, mot-clé, abonnements seuls ou non, alerte sur les nouveautés. Les profils enfants gardent leur propre filtre, qui ne se modifie pas.
 - **Notes** : IMDb partout ; Rotten Tomatoes et Metacritic avec une clé gratuite [OMDb](https://www.omdbapi.com/apikey.aspx) ; lien vers la page AlloCiné (pas d'accès officiel à ses notes).
+- **Meilleurs films récents** : sortis depuis 7 jours, 1, 3 ou 6 mois (cinéma, VOD, plateformes), notés 6,5 à 8 et plus sur IMDb, pas encore vus, avec l'endroit où les regarder.
 - **Bandes-annonces à venir** : films et séries attendus, classés par popularité.
 - **Musique** : compositeur, album, extraits de 30 secondes (Apple Music) et liens Spotify, Deezer, YouTube.
 - **Actus** : flux RSS d'AlloCiné et d'Écran Large, modifiables dans les réglages.

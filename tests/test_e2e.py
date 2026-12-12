@@ -298,6 +298,9 @@ def main():
         ("Mieux", 8.4, False), ("SurCanal", 6.1, True)], d
     assert [x["title"] for x in discover.discover({"hide": "1"})["items"]] == ["Mieux"]
     assert [x["title"] for x in discover.discover({"min": "7"})["items"]] == ["Mieux"]
+    best = discover.gems({"days": "30", "min": "7"})["items"]
+    assert [x["title"] for x in best] == ["Mieux"] and best[0]["sub"], best
+    assert discover.gems({"days": "999", "min": "9"})["items"] == []
 
     # sorties : cinéma sans séries, abonnements avec nouveaux épisodes
     r = discover.releases({"period": "week", "source": "cinema"})

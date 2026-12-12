@@ -360,3 +360,4 @@ a.tag.out{display:inline-flex;align-items:center;min-height:36px;padding:0 14px;
 #catEdit{margin:4px 0}
 #newsBlock,#trailerBlock,#followBlock{margin-top:22px}
 .cats button{border-bottom-width:3px;border-bottom-style:solid}
+#gemBlock{margin-top:22px}#gemBlock .seg{margin:10px 0 0}#gemBlock .seg button{font-size:14px;padding:0 4px}

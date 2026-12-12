@@ -790,6 +790,34 @@ async function openPlayers(rk, title) {
     button("Réessayer", "wide", () => openPlayers(rk, title)));
 }
 
+/* ---------- meilleurs films récents ---------- */
+let gemDays = "30", gemMin = "7", gemList = [], gemTicket = 0;
+async function loadGems() {
+  const ticket = ++gemTicket;
+  $("#gemBlock").hidden = !S.config.tmdb_key;
+  if (!S.config.tmdb_key) return;
+  $("#gemInfo").textContent = "Recherche des meilleurs films…";
+  $("#gemRail").replaceChildren(...skeletons(4));
+  $("#gemAll").hidden = true;
+  let d;
+  try { d = await api("/api/gems?" + new URLSearchParams({days: gemDays, min: gemMin})); }
+  catch (e) { if (ticket === gemTicket) { $("#gemInfo").textContent = e.message; $("#gemRail").replaceChildren(); } return; }
+  if (ticket !== gemTicket) return;
+  gemList = d.items;
+  $("#gemInfo").textContent = !gemList.length ? "Aucun film à ce niveau sur cette période : élargis la durée ou baisse la note."
+    : `${gemList.length} film(s) pas encore vus${d.rated ? "" : " (note TMDB, IMDb indisponible)"}`;
+  $("#gemRail").replaceChildren(...gemList.slice(0, 12).map(tile));
+  $("#gemAll").hidden = gemList.length <= 3;
+}
+for (const [id, set] of [["#gemDays", v => gemDays = v], ["#gemMin", v => gemMin = v]])
+  document.querySelectorAll(id + " button").forEach(b => b.onclick = () => { set(b.dataset.v); segment($(id), b.dataset.v); loadGems(); });
+$("#gemAll").onclick = () => {
+  ++whereTicket;
+  sheet(el("div", {className: "gap"}), el("h2", {textContent: "Les meilleurs films récents"}),
+    el("div", {className: "grid"}, ...gemList.map(tile)));
+  $("#sheet").scrollTop = 0;
+};
+
 /* ---------- pépites ---------- */
 async function loadGreat() {             // en arrière-plan : films et séries 8+ pas encore vus
   try {
@@ -1672,6 +1700,7 @@ async function loadHome() {
   homeTime = Date.now();
   loadRecent();
   loadHomeSoon();
+  loadGems();
   loadGreat();
   loadKids();
   loadDeck();

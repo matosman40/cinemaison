@@ -326,6 +326,62 @@ def releases(q):
     return flagged(out)
 
 
+GEM_DAYS = (7, 30, 90, 180)
+
+
+def gems(q):
+    """Films sortis récemment (cinéma, VOD, plateformes) et très bien notés, pas encore vus."""
+    cfg = core.config()
+    if not cfg["tmdb_key"]:
+        raise RuntimeError("Saisis la clé TMDB dans les réglages.")
+    asked = int(q.get("days") or 30)
+    days = asked if asked in GEM_DAYS else 30
+    minimum = min(9.0, max(5.0, float(q.get("min") or 7)))
+    today = datetime.date.today()
+    params = {"language": "fr-FR", "include_adult": "false", "region": cfg["region"],
+              "with_release_type": "2|3|4|6",                        # cinéma, VOD, télévision
+              "release_date.gte": str(today - datetime.timedelta(days)), "release_date.lte": str(today),
+              "primary_release_date.gte": str(today - datetime.timedelta(days + 365)),   # pas les reprises
+              "without_genres": "99,10402"}                           # ni documentaires ni concerts
+    found = {}
+    # les plus suivis, puis les mieux notés chez TMDB : la note IMDb tranche ensuite
+    for sort, pages, votes in (("popularity.desc", 4, 0), ("vote_average.desc", 2, 40)):
+        for number in range(1, pages + 1):
+            data = core.tmdb(cfg, "/discover/movie", page=number, sort_by=sort,
+                             **params, **({"vote_count.gte": votes} if votes else {}))
+            found.update({x["id"]: x for x in data.get("results", [])})
+            if number >= data.get("total_pages", 1):
+                break
+    cards, rated = present(cfg, "movie", list(found.values()))
+    enough = 100 if days == 7 else 500                                # quelques votes ne font pas une note
+    if rated:
+        good = [c for c in cards if (c["imdb"] or 0) >= minimum and c["votes"] >= enough]
+    else:                                                             # fichier IMDb indisponible
+        good = [c for c in cards if (c["tmdb"] or 0) >= minimum]
+    import foryou                      # foryou s'appuie sur ce module
+    good = [c for c in foryou.flag(good) if not c["seen"]]
+    good.sort(key=lambda c: (c["imdb"] or c["tmdb"] or 0, c["votes"]), reverse=True)
+    good = good[:40]
+    with ThreadPoolExecutor(8) as pool:
+        where = list(pool.map(lambda c: offers(cfg, "movie", c["id"]), good))
+    return {"items": [{**c, "sub": gem_place(c, o)} for c, o in zip(good, where)], "rated": rated}
+
+
+def gem_place(card, offer):
+    """Où le voir, en quelques mots."""
+    if card["owned"]:
+        return "Sur ton serveur"
+    if card["bought"]:
+        return "Acheté sur Apple TV"
+    if offer and offer["included"]:
+        return "Inclus : " + offer["included"][0]
+    if offer and offer["free"]:
+        return "Gratuit : " + offer["free"][0]
+    if offer and offer["other"]:
+        return "Sur " + offer["other"][0]
+    return "Cinéma ou achat"
+
+
 def flagged(out):
     import foryou                      # foryou s'appuie sur ce module
     return {**out, "movies": foryou.flag(out["movies"]), "series": foryou.flag(out["series"])}
