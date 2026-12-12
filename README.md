@@ -36,6 +36,21 @@ lancés, des titres proches de tes derniers visionnages et les mieux notés de t
 « Que regarder ce soir ? » en tire un au hasard. Sur chaque fiche, « Déjà vu, ne plus proposer » l'écarte.
 L'application retient ce qui a été vu, même après suppression du fichier.
 
+## À venir : la suite de tes séries
+
+**Découvrir > À venir** reprend les séries vues dans Plex ou Trakt : prochain épisode, saisons sorties depuis
+ton dernier visionnage, suites sans date. Chaque fiche donne la sortie dans le pays d'origine et, pour un film,
+la VOD et la date Canal+ au plus tôt (délai légal de 6 mois après la salle, ce n'est pas une annonce).
+**Suivre** ajoute un titre pas encore vu, et un lien ajoute les dates au calendrier du téléphone (fichier .ics).
+L'accueil montre les trois prochaines. Pour les séries, la date française n'est pas publiée à l'avance :
+une notification (ntfy) signale la saison quand elle arrive sur tes abonnements.
+
+## Vus : l'historique
+
+**Découvrir > Vus** liste les films, séries et autres vidéos regardés (historique Plex du propriétaire ou
+des comptes cochés, Trakt, titres marqués « déjà vu »), avec recherche et filtres. La liste reste après
+la suppression des fichiers.
+
 ## Trakt
 
 1. Sur <https://developer.trakt.tv/apps>, connecte ton compte GitHub puis crée une application

@@ -15,8 +15,10 @@ import urllib.request
 import core
 import discover
 import foryou
+import history
 import library
 import trakt
+import upcoming
 import tv
 
 # facultatif : impose le mot de passe ; sinon il est créé à la première ouverture
@@ -106,7 +108,7 @@ def scheduled_scan(cfg):
 
 
 def tick():
-    for task in (core.monthly_report, tv.alerts, lambda _: trakt.sync_due(), scheduled_scan):
+    for task in (core.monthly_report, tv.alerts, upcoming.alerts, lambda _: trakt.sync_due(), scheduled_scan):
         try:
             task(core.config())
         except Exception as e:                # une tâche en panne ne bloque pas les autres
@@ -198,6 +200,15 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, library.family())
             elif url.path == "/api/foryou":
                 self.reply(200, foryou.suggestions())
+            elif url.path == "/api/upcoming":
+                self.reply(200, upcoming.overview())
+            elif url.path == "/api/calendar.ics":
+                self.reply(200, upcoming.ics().encode(), "text/calendar",
+                           [("Content-Disposition", 'attachment; filename="series.ics"')])
+            elif url.path == "/api/history":
+                self.reply(200, history.listing())
+            elif url.path == "/api/dates":
+                self.reply(200, upcoming.dates(q.get("type"), q.get("id", "0")))
             elif url.path == "/api/trakt":
                 self.reply(200, trakt.status())
             elif url.path == "/api/tv":
@@ -332,6 +343,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, {"started": background()})
             elif self.path == "/api/delete":
                 self.reply(200, {"started": background(keys=set(body["keys"]))})
+            elif self.path == "/api/follow":
+                self.reply(200, upcoming.follow(body.get("type"), body.get("id", 0), bool(body.get("on"))))
             elif self.path == "/api/seen":
                 self.reply(200, foryou.mark(body.get("type"), body.get("id"), body.get("on", True)))
             elif self.path == "/api/trakt/start":

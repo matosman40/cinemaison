@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import core
 import foryou
+import tv
 import trakt
 import discover
 
@@ -214,6 +215,16 @@ def diagnostic():
     def add(title, ok, text):
         lines.append({"title": title, "ok": ok, "text": text})
 
+    state = trakt.status()
+    if cfg["trakt_id"]:
+        add("Trakt", state["connected"] and not state["error"], state["error"] or (
+            f"{state['movies']} film(s), {state['shows']} série(s), mis à jour le {state['updated'] or 'jamais'}"
+            if state["connected"] else "application saisie mais compte non connecté"))
+    guide = tv.load()
+    stale = f"dernière mise à jour impossible ({guide['error']})" if guide.get("error") else ""
+    add("Programme TV", bool(guide.get("programs")) and not stale, ", ".join(filter(None, [
+        f"{len(guide['programs'])} programmes, {len(guide.get('channels', {}))} chaînes"
+        if guide.get("programs") else "pas encore téléchargé", stale])))
     if not (cfg["plex_url"] and cfg["plex_token"]):
         return lines
     if cfg["delete_unmanaged"]:
@@ -521,6 +532,8 @@ def cached_movies():
 
 def forget_cache():
     foryou.forget()
+    import history
+    history.forget()
     try:
         os.remove(os.path.join(core.DATA_DIR, "library.json"))
     except FileNotFoundError:
@@ -573,4 +586,6 @@ def sagas():
                                      "poster": "https://image.tmdb.org/t/p/w342" + p["poster_path"]
                                      if p.get("poster_path") else ""}
                                     for p in sorted(missing, key=lambda p: p["release_date"])]})
+    for saga in out:                       # « vu » aussi sur les films qui manquent
+        saga["missing"] = foryou.flag(saga["missing"])
     return sorted(out, key=lambda s: len(s["missing"]))

@@ -108,13 +108,88 @@ async function openSheet(i) {
     pick, keep, i.show_rk ? keepShow : "");
 }
 const dateText = r => r.date ? new Date(r.date + "T12:00:00").toLocaleDateString("fr-FR", {day: "numeric", month: "long", year: "numeric"}) : r.year;
+const longDay = v => new Date(v + "T12:00:00").toLocaleDateString("fr-FR", {weekday: "short", day: "numeric", month: "long", year: "numeric"});
+const country = code => { try { return new Intl.DisplayNames(["fr"], {type: "region"}).of(code); } catch { return code; } };
+const inDays = v => Math.round((new Date(v + "T12:00:00") - new Date().setHours(12, 0, 0, 0)) / 86400000);
+const countdown = v => { const n = inDays(v); return n === 0 ? "aujourd'hui" : n === 1 ? "demain" : n < 45 ? `dans ${n} jours` : `dans ${Math.round(n / 30)} mois`; };
+const episodeName = e => `saison ${e.season}, épisode ${e.episode}`;
+const dateLine = d => `${d.label}${d.country ? " (" + country(d.country) + ")" : ""} : ${longDay(d.date)}`;
+
+function datesBlock(d) {
+  if (!d) return "";
+  const lines = [];
+  if (d.type === "movie") lines.push(...d.dates.map(dateLine));
+  else {
+    if (d.date) lines.push(`Première diffusion (${country(d.origin)}${d.network ? ", " + d.network : ""}) : ${longDay(d.date)}`);
+    if (d.last) lines.push(`Dernier épisode sorti, ${episodeName(d.last)} : ${longDay(d.last.date)}`);
+    if (d.next) lines.push(`Prochain, ${episodeName(d.next)} : ${longDay(d.next.date)}`);
+    else if (d.status === "Ended" || d.status === "Canceled") lines.push(d.status === "Ended" ? "Série terminée" : "Série annulée");
+    else lines.push("Prochain épisode : date pas encore annoncée");
+  }
+  if (!lines.length) return "";
+  const note = d.type === "tv" ? "Dates du pays d'origine. La date en France n'est pas publiée à l'avance."
+    : d.dates.some(x => x.estimate) ? "« Au plus tôt » : délai légal après la sortie en salles, pas une date annoncée." : "";
+  return el("div", {}, el("h4", {textContent: "Dates de sortie"}), ...lines.map(t => el("p", {className: "when", textContent: t})),
+    note ? el("p", {className: "mut", textContent: note}) : "");
+}
+function followButton(r, d) {
+  if (!d) return "";
+  const b = button(d.followed ? "Ne plus suivre" : "Suivre dans « À venir »", "wide", guard(async () => {
+    await api("/api/follow", {type: r.type, id: r.id, on: !d.followed});
+    closeSheet(); toast(d.followed ? "Retiré du calendrier" : "Ajouté au calendrier");
+    if (tab === "where" && whereKind === "soon") loadSoon();
+  }));
+  return b;
+}
+function soonRow(i) {
+  const lines = [];
+  if (i.type === "tv") {
+    if (i.next) lines.push(`Saison ${i.next.season}, épisode ${i.next.episode}, ${countdown(i.next.date)}`, `${longDay(i.next.date)} (${country(i.origin)})`);
+    if (i.unseen && !i.next) lines.push(i.reached && i.last.season > i.reached
+      ? `Saison ${i.last.season} sortie, tu en es à la saison ${i.reached}`
+      : `Dernier sorti : ${episodeName(i.last)}, le ${longDay(i.last.date)}`);
+    if (i.unseen && i.next) lines.push("Des épisodes t'attendent");
+    if (!i.next && !i.unseen) lines.push(i.last ? `Après la saison ${i.last.season}, pas encore de date` : "Pas encore de date");
+  } else if (i.coming) lines.push(dateLine(i.coming), countdown(i.coming.date));
+  else lines.push(i.dates.length ? "Déjà sorti" : "Pas encore de date");
+  if (i.guide) lines.push(`Programme TV : ${new Date(i.guide.start * 1000).toLocaleString("fr-FR", {weekday: "long", hour: "2-digit", minute: "2-digit"})}, ${i.guide.channel}`);
+  const b = el("button", {type: "button", className: "soonRow"},
+    el("span", {className: "mini"}, picture(i.poster, "", icon(i.type === "movie" ? "film" : "tv"))),
+    el("span", {className: "info"}, el("b", {textContent: i.title}),
+      ...lines.map(t => el("span", {textContent: t})),
+      i.included.length ? el("span", {className: "tag", textContent: "Sur " + i.included.join(", ")}) : ""));
+  b.onclick = () => openWhere(i);
+  return b;
+}
+let soonTicket = 0, soonData = null;
+async function loadSoon() {
+  const ticket = ++soonTicket;
+  if (!soonData) $("#soonInfo").textContent = "Lecture des dates de sortie…";
+  try { soonData = await api("/api/upcoming"); }
+  catch (e) { $("#soonInfo").textContent = ""; return $("#soonRows").replaceChildren(empty(e.message)); }
+  if (ticket !== soonTicket) return;
+  const d = soonData, block = (title, list) => list.length ? el("div", {}, el("h2", {textContent: title}), ...list.map(soonRow)) : "";
+  $("#soonInfo").textContent = d.error || "";
+  $("#ics").hidden = !d.soon.length;
+  const months = new Map();
+  for (const i of d.soon) {
+    const name = new Date(i.when + "T12:00:00").toLocaleDateString("fr-FR", {month: "long", year: "numeric"});
+    months.set(name, [...months.get(name) || [], i]);
+  }
+  $("#soonRows").replaceChildren(block("La suite t'attend", d.new),
+    ...[...months].map(([name, list]) => block(name[0].toUpperCase() + name.slice(1), list)),
+    block("Suite sans date", d.waiting), block("Films suivis", d.films),
+    d.soon.length + d.new.length + d.waiting.length + d.films.length ? "" : empty("Rien pour le moment. Les séries vues dans Plex ou Trakt arrivent ici ; tu peux aussi toucher « Suivre » sur une fiche."),
+    d.ended ? el("p", {className: "mut", textContent: `${d.ended} série(s) terminée(s) ou annulée(s) non affichée(s).`}) : "");
+}
 async function openWhere(r) {
   const head = () => [picture(r.backdrop, "art", el("div", {className: "gap"})), el("h2", {textContent: r.title}),
     el("p", {className: "mut", textContent: dateText(r)}), el("div", {className: "tags"}, note(r))];
   sheet(...head(), el("p", {className: "mut", textContent: "Recherche des offres…"}));
   $("#sheet").scrollTop = 0;
-  let d;
-  try { d = await api(`/api/where?type=${r.type}&id=${r.id}`); }
+  let d, when = null;
+  const later = api(`/api/dates?type=${r.type}&id=${r.id}`).catch(() => null);
+  try { d = await api(`/api/where?type=${r.type}&id=${r.id}`); when = await later; }
   catch (e) { return sheet(...head(), el("p", {textContent: e.message}), el("p", {textContent: r.summary})); }
   if (!$("#sheet").open) return;
   const block = (label, list) => list.length ? el("div", {}, el("h4", {textContent: label}),
@@ -122,12 +197,13 @@ async function openWhere(r) {
   const nothing = !(d.included.length || d.other.length || d.free.length || d.rent.length || d.buy.length);
   sheet(...head(), el("p", {textContent: r.summary}),
     el("p", {className: "server" + (d.server ? " yes" : ""), textContent: d.server === null ? "Serveur impossible à vérifier" : d.server ? "Déjà sur ton serveur" : "Pas trouvé sur ton serveur"}),
+    datesBlock(when),
     block("Inclus dans tes abonnements", d.included), block("Gratuit ou avec publicité", d.free),
     block("Autres abonnements", d.other), block("Location", d.rent), block("Achat", d.buy),
     nothing ? el("p", {textContent: "Aucune offre référencée pour le moment."}) : "",
     r.type === "tv" ? el("p", {className: "mut", textContent: "Pour une série, l'offre peut varier selon la saison."}) : "",
     r.type === "movie" && d.server === false && S.config.radarr_url ? addButton(r) : "",
-    seenButton(r));
+    followButton(r, when), seenButton(r));
 }
 function seenButton(r) {
   const b = button(r.seen ? "Le proposer à nouveau" : "Déjà vu, ne plus proposer", "wide", guard(async () => {
@@ -161,8 +237,57 @@ $("#fyRandom").onclick = () => {
 };
 document.querySelectorAll("#whereKind button").forEach(b => b.onclick = () => {
   whereKind = b.dataset.v; segment($("#whereKind"), whereKind);
-  $("#forYou").hidden = whereKind !== "foryou"; $("#whereAll").hidden = whereKind !== "all";
+  $("#history").hidden = whereKind !== "seen";
+  if (whereKind === "seen") loadHistory();
+  $("#forYou").hidden = whereKind !== "foryou"; $("#soon").hidden = whereKind !== "soon"; $("#whereAll").hidden = whereKind !== "all";
   if (whereKind === "foryou") loadForYou();
+  if (whereKind === "soon") loadSoon();
+});
+
+/* ---------- historique ---------- */
+let past = null, hKind = "all", hShown = 60;
+async function loadHistory() {
+  if (!past) $("#hInfo").textContent = "Lecture de l'historique…";
+  try { past = await api("/api/history"); }
+  catch (e) { $("#hInfo").textContent = ""; return $("#hRows").replaceChildren(empty(e.message)); }
+  drawHistory();
+}
+function historyRow(i) {
+  const date = i.when ? new Date(i.when * 1000).toLocaleDateString("fr-FR", {day: "numeric", month: "long"}) : "";
+  const facts = [{movie: "Film", tv: "Série", other: "Vidéo"}[i.type] + (i.year ? " de " + i.year : ""),
+    i.type === "tv" && i.episodes ? `${i.episodes} épisode(s) vu(s)` : i.plays > 1 ? `vu ${i.plays} fois` : "",
+    date ? "le " + date : ""].filter(Boolean);
+  const poster = i.thumb ? img(i.thumb, 200, 300) : i.poster;
+  const open = i.id && i.type !== "other";
+  const b = el("button", {type: "button", className: "soonRow", disabled: !open},
+    el("span", {className: "mini"}, picture(poster, "", icon(i.type === "tv" ? "tv" : "film"))),
+    el("span", {className: "info"}, el("b", {textContent: i.title}), el("span", {textContent: facts.join(", ")}),
+      i.owned ? el("span", {className: "tag", textContent: "Sur ton serveur"}) : ""));
+  if (open) b.onclick = () => openWhere({...i, seen: i.type === "movie", summary: "", date: "",
+    poster, backdrop: ""});
+  return b;
+}
+function drawHistory() {
+  if (!past) return;
+  const q = plain($("#hQuery").value);
+  const list = past.items.filter(i => (hKind === "all" || i.type === hKind) && plain(i.title + " " + i.year).includes(q));
+  const count = t => list.filter(i => i.type === t).length;
+  $("#hInfo").textContent = `${count("movie")} film(s), ${count("tv")} série(s), ${count("other")} autre(s).`
+    + (past.error ? " " + past.error : "");
+  const months = new Map();
+  for (const i of list.slice(0, hShown)) {
+    const name = i.when ? new Date(i.when * 1000).toLocaleDateString("fr-FR", {month: "long", year: "numeric"}) : "date inconnue";
+    months.set(name, [...months.get(name) || [], i]);
+  }
+  $("#hRows").replaceChildren(...(list.length ? [...months].map(([name, rows]) => el("div", {},
+    el("h2", {textContent: name[0].toUpperCase() + name.slice(1)}), ...rows.map(historyRow)))
+    : [empty("Rien dans l'historique avec ces filtres.")]));
+  $("#hMore").hidden = list.length <= hShown;
+}
+$("#hQuery").oninput = () => { hShown = 60; drawHistory(); };
+$("#hMore").onclick = () => { hShown += 60; drawHistory(); };
+document.querySelectorAll("#hKind button").forEach(b => b.onclick = () => {
+  hKind = b.dataset.v; hShown = 60; segment($("#hKind"), hKind); drawHistory();
 });
 
 /* ---------- Trakt ---------- */
@@ -331,8 +456,9 @@ function togglePick(m) { picked.has(m.id) ? picked.delete(m.id) : picked.add(m.i
 async function allowUnmanaged() {
   if (!confirm("Autoriser la suppression des fichiers que Radarr et Sonarr ne suivent pas ?\n\nIls sont effacés par Plex, sans corbeille. Dans Plex, l'option « Autoriser la suppression de médias » doit être activée.")) return false;
   await api("/api/config", {delete_unmanaged: true});
-  await refresh(); await loadLibrary(); ser = null;
-  toast("Autorisé. Tu peux maintenant cocher ces films.");
+  await refresh();
+  if (libKind === "movies") { await loadLibrary(); ser = null; } else { lib = null; await loadSeries(); }
+  toast("Autorisé. Tu peux maintenant les cocher.");
   return true;
 }
 function drawHelp() {
@@ -680,6 +806,10 @@ function drawSeries() {
   const list = ser.seasons.filter(c => (serPreset === "all" || c.state === serPreset) && plain(c.title).includes(q))
     .sort((a, b) => key === "size" ? b.size - a.size : key === "old" ? (a.lastView || 9e12) - (b.lastView || 9e12)
       : key === "rating" ? (a.rating || 99) - (b.rating || 99) : a.title.localeCompare(b.title, "fr") || a.season - b.season);
+  const unmanaged = ser.seasons.filter(c => c.blocked.startsWith("Hors Sonarr")).length;
+  $("#serHelp").replaceChildren(unmanaged ? el("div", {className: "panel"},
+    el("p", {textContent: `${unmanaged} saison(s) ne sont pas suivies par Sonarr : elles ne peuvent pas être cochées.`}),
+    button("Autoriser leur suppression", "wide pri", guard(allowUnmanaged))) : "");
   $("#serCount").textContent = `${list.length} saison(s), ${gb(list.reduce((a, c) => a + c.size, 0))}` + (ser.live ? "" : ". Mode simulation.");
   $("#serList").replaceChildren(...(list.length ? list.map(seasonRow) : [empty("Aucune saison avec ces filtres.")]));
   const size = ser.seasons.filter(c => pickedSeasons.has(c.id)).reduce((a, c) => a + c.size, 0);
@@ -737,9 +867,20 @@ $("#famOut").onclick = guard(async () => { await api("/api/logout", {}); locatio
 /* ---------- accueil : sorties du jour et de la semaine ---------- */
 let period = "week", source = "tendances", hTicket = 0;
 let homeTime = 0;
+async function loadHomeSoon() {
+  let d;                       // en arrière-plan : l'accueil n'attend pas le calendrier
+  try { d = soonData = await api("/api/upcoming"); } catch { return $("#homeSoon").replaceChildren(); }
+  const next = d.soon.filter(i => inDays(i.when) <= 30).slice(0, 3);
+  const list = next.length ? next : d.new.slice(0, 3);
+  $("#homeSoon").replaceChildren(...(list.length ? [el("h2", {textContent: next.length ? "Bientôt pour toi" : "La suite t'attend"}),
+    ...list.map(soonRow), button("Voir tout le calendrier", "wide", () => {
+      open_("where"); document.querySelector("#whereKind [data-v=soon]").click();
+    })] : []));
+}
 async function loadHome() {
   const ticket = ++hTicket;
   homeTime = Date.now();
+  loadHomeSoon();
   $("#homeMovies").replaceChildren(...skeletons(4));
   $("#homeSeries").replaceChildren(...skeletons(4));
   $("#hero").replaceChildren(el("div", {className: "hero sk"}));
@@ -1068,7 +1209,7 @@ function open_(name) {
   };
   document.startViewTransition ? document.startViewTransition(swap) : swap();
   if (name === "settings") { fillSettings(); traktStatus(); }
-  if (name === "where") { initDiscover(); if (whereKind === "foryou") loadForYou(); }
+  if (name === "where") { initDiscover(); if (whereKind === "foryou") loadForYou(); if (whereKind === "soon") loadSoon(); if (whereKind === "seen") loadHistory(); }
   if (name === "tv") loadTv();
   if (name === "films") libKind === "movies" ? lib || loadLibrary() : ser || loadSeries();
 }

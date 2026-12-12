@@ -60,6 +60,7 @@ DEFAULTS = {
     "trakt_clean": False,        # un film vu sur Trakt compte comme vu pour le nettoyage
     "tv_url": "",                # programme TV au format XMLTV (vide = XML TV Fr)
     "tv_alerts": True,           # rappel avant un programme favori
+    "cal_alerts": True,          # nouvel épisode, saison arrivée sur les abonnements
 }
 KIDS_GENRES = {"familial", "family", "famille", "jeunesse", "children", "kids", "enfants"}
 KIDS_RATINGS = {"g", "tv-y", "tv-y7", "tv-g"}

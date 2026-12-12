@@ -31,6 +31,7 @@
 <section id="home" class="view">
   <header><h1>Nouveautés</h1><button type="button" class="round" id="gear" aria-label="Réglages"><svg aria-hidden="true"><use href="#i-gear"/></svg></button></header>
   <div id="hero"></div>
+  <div id="homeSoon"></div>
   <div class="seg" id="period"><button data-v="day" aria-pressed="false">Aujourd'hui</button><button data-v="week" aria-pressed="true">Cette semaine</button></div>
   <div class="pills" id="source"><button data-v="tendances" aria-pressed="true">Tendances</button><button data-v="cinema" aria-pressed="false">Au cinéma</button><button data-v="vod" aria-pressed="false">En VOD</button><button data-v="plateformes" aria-pressed="false">Sur les plateformes</button><button data-v="abos" aria-pressed="false">Mes abonnements</button></div>
   <div class="panel" id="setupHome" hidden><p>Ajoute ta clé TMDB pour voir les sorties.</p><button class="pri wide">Ouvrir les réglages</button></div>
@@ -92,6 +93,7 @@
     <div class="sortbar"><select id="serSort" aria-label="Trier par"><option value="size">Les plus lourdes</option><option value="old">Vues il y a longtemps</option><option value="rating">Les moins bien notées</option><option value="title">Titre</option></select><span></span></div>
     <div class="pills" id="serPreset"><button type="button" data-v="all" aria-pressed="true">Toutes</button><button type="button" data-v="abandonnée">Abandonnées</button><button type="button" data-v="vue">Vues</button><button type="button" data-v="jamais commencée">Jamais commencées</button></div>
     <p class="mut" id="serCount" role="status"></p>
+    <div id="serHelp"></div>
     <div id="serList"></div>
     <div class="actions" id="serActions" hidden><button type="button" id="serClear">Annuler</button><button type="button" class="bad" id="serDelete">Supprimer</button></div>
   </div>
@@ -100,8 +102,15 @@
 
 <section id="where" class="view" hidden>
   <header><h1>Découvrir</h1></header>
-  <div class="seg" id="whereKind"><button type="button" data-v="foryou" aria-pressed="true">Pour moi</button><button type="button" data-v="all" aria-pressed="false">Chercher</button></div>
+  <div class="seg" id="whereKind"><button type="button" data-v="foryou" aria-pressed="true">Pour moi</button><button type="button" data-v="soon" aria-pressed="false">À venir</button><button type="button" data-v="seen" aria-pressed="false">Vus</button><button type="button" data-v="all" aria-pressed="false">Chercher</button></div>
   <div id="forYou"><p class="mut" id="fyInfo" role="status"></p><button type="button" class="wide pri" id="fyRandom" hidden>Que regarder ce soir ?</button><div id="fyRows"></div></div>
+  <div id="soon" hidden><p class="mut" id="soonInfo" role="status"></p><div id="soonRows"></div><a class="wideLink" id="ics" href="/api/calendar.ics" download="series.ics" hidden>Ajouter ces dates au calendrier du téléphone</a></div>
+  <div id="history" hidden>
+    <div class="search"><svg aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="hQuery" placeholder="Titre ou année" aria-label="Chercher dans l'historique"></div>
+    <div class="pills" id="hKind"><button type="button" data-v="all" aria-pressed="true">Tout</button><button type="button" data-v="movie" aria-pressed="false">Films</button><button type="button" data-v="tv" aria-pressed="false">Séries</button><button type="button" data-v="other" aria-pressed="false">Autres</button></div>
+    <p class="mut" id="hInfo" role="status"></p><div id="hRows"></div>
+    <button type="button" class="wide" id="hMore" hidden>Afficher plus</button>
+  </div>
   <div id="whereAll" hidden>
   <form id="searchForm" class="search"><svg aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="query" enterkeyhint="search" placeholder="Titre ou acteur" aria-label="Chercher un titre"><button class="pri">Chercher</button></form>
   <div class="filters" id="filters">
@@ -212,6 +221,7 @@
   </details>
   <details class="panel"><summary>Programme TV</summary>
     <label class="sw">Rappel avant un favori (notification)<input type="checkbox" name="tv_alerts"></label>
+    <label class="sw">Nouveaux épisodes et saisons (notification)<input type="checkbox" name="cal_alerts"></label>
     <label class="f">Adresse du fichier XMLTV (vide = XML TV Fr)</label><input type="url" name="tv_url" placeholder="https://…">
   </details>
   <div class="panel"><b>Diagnostic</b><p class="mut">Ce que l'application reconnaît sur ton serveur, ce qu'elle ignore et pourquoi.</p><button type="button" class="wide" id="diag">Lancer le diagnostic</button></div>

@@ -14,29 +14,48 @@ _cache = {}
 
 
 def store():
-    return {"movie": {}, "tv": {}, "hidden": {}, **core._load("seen.json", {})}
+    return {"movie": {}, "tv": {}, "hidden": {}, "season": {}, **core._load("seen.json", {})}
 
 
 def plex_seen(cfg):
     """({tmdb: date}, {tmdb: date}, films du serveur pas encore vus, erreur). Cache de 10 minutes."""
     if time.time() - _plex[0] < 600 and _plex[1]:
         return _plex[1]
-    movies, shows, unseen = {}, {}, []
+    movies, shows, unseen, seasons = {}, {}, [], {}
     plex = core.Plex(cfg)
     for section in plex.call("/library/sections").get("Directory", []):
         if int(section["key"]) in cfg["skip_libraries"] or section["type"] not in ("movie", "show"):
             continue
         movie = section["type"] == "movie"
+        keys = {}                       # numéro Plex de la série -> id TMDB
         for m in plex.paged(f"/library/sections/{section['key']}/all", type=1 if movie else 2, includeGuids=1):
             tmdb_id = core.guid(m, "tmdb")
-            started = m.get("viewCount") or m.get("viewOffset") if movie else m.get("viewedLeafCount")
-            if started:
+            if tmdb_id and not movie:
+                keys[str(m.get("ratingKey"))] = str(tmdb_id)
+            # un film seulement commencé n'est pas « vu », mais n'est plus « jamais lancé »
+            if m.get("viewCount") if movie else m.get("viewedLeafCount"):
                 if tmdb_id:
                     (movies if movie else shows)[str(tmdb_id)] = m.get("lastViewedAt", 0)
-            elif movie:
+            elif movie and not m.get("viewOffset"):
                 unseen.append(m)
-    _plex[:] = time.time(), (movies, shows, unseen)
+        if not movie:
+            seasons.update(seasons_seen(plex, section["key"], keys))
+    _plex[:] = time.time(), (movies, shows, unseen, seasons)
     return _plex[1]
+
+
+def seasons_seen(plex, section, keys):
+    """{id TMDB: dernière saison dont au moins un épisode a été vu}."""
+    found = {}
+    try:
+        for season in plex.paged(f"/library/sections/{section}/all", type=3):
+            tmdb_id = keys.get(str(season.get("parentRatingKey")))
+            number = season.get("index")
+            if tmdb_id and number and season.get("viewedLeafCount"):
+                found[tmdb_id] = max(found.get(tmdb_id, 0), int(number))
+    except RuntimeError as e:
+        core.log(f"Saisons Plex illisibles : {e}")
+    return found
 
 
 def forget():
@@ -44,7 +63,7 @@ def forget():
     _plex[0] = 0
 
 
-def remember(movies, shows):
+def remember(movies, shows, seasons=None):
     """La mémoire ne fait que grandir : un film vu puis supprimé du serveur reste « vu »."""
     with file_lock:
         data = store()
@@ -52,20 +71,22 @@ def remember(movies, shows):
         for kind, found in (("movie", movies), ("tv", shows)):
             for key, when in found.items():
                 data[kind][key] = max(data[kind].get(key, 0), when or 0)
-        if before != (len(data["movie"]), len(data["tv"]), sum(data["movie"].values()) + sum(data["tv"].values())):
+        higher = {k: v for k, v in (seasons or {}).items() if v > data["season"].get(k, 0)}
+        data["season"].update(higher)
+        if higher or before != (len(data["movie"]), len(data["tv"]), sum(data["movie"].values()) + sum(data["tv"].values())):
             core._save("seen.json", data)
         return data
 
 
 def everything(cfg):
     """Toutes les sources réunies. Une source en panne n'efface pas ce qui est déjà connu."""
-    movies, shows, unseen, error = {}, {}, [], ""
+    movies, shows, unseen, seasons, error = {}, {}, [], {}, ""
     if cfg["plex_url"] and cfg["plex_token"]:
         try:
-            movies, shows, unseen = plex_seen(cfg)
+            movies, shows, unseen, seasons = plex_seen(cfg)
         except RuntimeError as e:
             error = str(e)
-    remember(movies, shows)
+    remember(movies, shows, seasons)
     state = trakt.data()
     data = remember(state["movies"], state["shows"])
     return data, unseen, error
@@ -83,6 +104,8 @@ def mark(kind, tmdb_id, on):
         else:
             data["hidden"].pop(key, None)
         core._save("seen.json", data)
+    import history                          # l'historique doit montrer le changement tout de suite
+    history.forget()
     return {"ok": True}
 
 

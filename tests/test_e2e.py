@@ -1,4 +1,5 @@
 """Test de bout en bout avec de faux serveurs Plex, Radarr, Sonarr et TMDB."""
+import datetime
 import gzip
 import json
 import os
@@ -153,6 +154,20 @@ class Fake(BaseHTTPRequestHandler):
                                           {"provider_id": 531, "provider_name": "Paramount Plus"},
                                           {"provider_id": 8, "provider_name": "Netflix"},
                                           {"provider_id": 337, "provider_name": "Disney Plus"}]})
+        if p == "/tmdb/tv/555":
+            day = datetime.date.today()
+            return self.send({"name": "Suite", "origin_country": ["US"], "status": "Returning Series",
+                              "networks": [{"name": "HBO"}],
+                              "next_episode_to_air": {"air_date": str(day + datetime.timedelta(days=12)),
+                                                      "season_number": 3, "episode_number": 1},
+                              "last_episode_to_air": {"air_date": str(day - datetime.timedelta(days=90)),
+                                                      "season_number": 2, "episode_number": 8}})
+        if p == "/tmdb/movie/556":
+            day = datetime.date.today()
+            dated = lambda n, kind: {"type": kind, "release_date": f"{day + datetime.timedelta(days=n)}T00:00:00.000Z"}
+            return self.send({"title": "Bientôt", "origin_country": ["US"], "release_dates": {"results": [
+                {"iso_3166_1": "US", "release_dates": [dated(-30, 3)]},
+                {"iso_3166_1": "FR", "release_dates": [dated(-20, 3)]}]}})
         if p.startswith("/tmdb/"):
             on = p in ("/tmdb/movie/102/watch/providers", "/tmdb/tv/200/season/2/watch/providers")
             return self.send({"results": {"FR": {"flatrate": [
@@ -432,6 +447,22 @@ def main():
     core.monthly_report, srv.scheduled_scan = keep
     assert ran == [1]
 
+    # historique : sans doublon, et conservé même si Plex ne répond plus
+    import history
+    past = history.listing()
+    names = [(i["type"], i["title"]) for i in past["items"]]
+    assert names and len(names) == len(set(names)) and not past["error"], past
+    assert any(i["type"] == "movie" and i["owned"] for i in past["items"]), past
+    address = core.config()["plex_url"]
+    core.save_config({"plex_url": "http://127.0.0.1:1"})
+    history.forget()
+    foryou.forget()
+    kept = history.listing()
+    assert kept["error"] and {i["title"] for i in past["items"]} <= {i["title"] for i in kept["items"]}, kept
+    core.save_config({"plex_url": address})
+    history.forget()
+    foryou.forget()
+
     # programme TV : familles de chaînes, thèmes, favoris et rappel
     import tv
     assert [tv.group_of(n) for n in ("Canal+", "Canal+ Sport 360", "Canal+ Docs", "beIN SPORTS 1", "Ciné+ Frisson",
@@ -476,6 +507,39 @@ def main():
     tv.set_favorites(words=[], hidden=["sp"])
     assert names(theme="f1") == []
     core.save_config({"ntfy_url": "", "tv_url": ""})
+
+    # À venir : dates d'origine, estimation Canal+, suivi et notification
+    import foryou
+    import upcoming
+    assert upcoming.plus_months("2026-08-31", 6) == "2027-02-28"
+    upcoming.follow("tv", 555, True)
+    upcoming.follow("movie", 556, True)
+    plan = upcoming.overview()
+    titles_of = {i["title"]: i for i in plan["soon"]}
+    assert titles_of["Suite"]["next"]["season"] == 3 and titles_of["Suite"]["origin"] == "US", plan
+    film = titles_of["Bientôt"]
+    assert [(d["label"], d["country"]) for d in film["dates"]] == [
+        ("Cinéma", "US"), ("Cinéma", "FR"), ("VOD, au plus tôt", "FR"), ("Canal+, au plus tôt", "FR")], film
+    assert film["coming"]["label"] == "VOD, au plus tôt", film
+    assert upcoming.dates("tv", 555)["followed"] is True
+    upcoming.follow("tv", 555, False)
+    assert "Suite" not in [i["title"] for i in upcoming.overview()["soon"]]
+    assert upcoming.dates("tv", 555)["followed"] is False
+    # fichier calendrier et notification du jour
+    upcoming.follow("tv", 555, True)
+    feed_ics = upcoming.ics()
+    assert "BEGIN:VEVENT" in feed_ics and "SUMMARY:Suite : saison 3\\, épisode 1 (US)" in feed_ics, feed_ics
+    # une saison sortie au-delà de la dernière regardée est signalée
+    foryou.remember({}, {"555": 0}, {"555": 1})
+    assert [i["reached"] for i in upcoming.overview()["soon"] if i["id"] == 555] == [1]
+    upcoming.MORNING, sent, real = 0, [], core.notify
+    core.notify = lambda cfg, title, message: sent.append(message) or True
+    core.save_config({"ntfy_url": "http://exemple.invalid/x"})
+    assert upcoming.alerts(core.config()) == 0 and not sent, sent      # premier passage : rien de neuf
+    assert upcoming.alerts(core.config()) == 0                         # une seule fois par jour
+    core.notify = real
+    core.save_config({"ntfy_url": ""})
+    upcoming.follow("tv", 555, False)
 
     # fiche détaillée
     core.save_config({"live": False})

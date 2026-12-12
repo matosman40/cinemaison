@@ -225,3 +225,15 @@ progress::-moz-progress-bar{background:var(--accent)}
 #traktState button{margin-top:8px}
 .cover .seen{position:absolute;left:6px;top:6px;padding:2px 8px;border-radius:8px;background:rgba(0,0,0,.72);color:#fff;font-size:11px;font-weight:700}
 button.pill{min-height:36px;border:0;cursor:pointer}
+
+/* calendrier « À venir » */
+.soonRow{display:flex;gap:12px;align-items:flex-start;width:100%;padding:10px;margin-bottom:8px;border:0;border-radius:18px;background:var(--surface);color:var(--text);text-align:left;font-weight:400}
+.soonRow .mini{flex:0 0 58px;height:87px;border-radius:10px;overflow:hidden;background:var(--raised);display:flex;align-items:center;justify-content:center}
+.soonRow .mini img{width:100%;height:100%;object-fit:cover}
+.soonRow .info{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0;font-size:13px;color:var(--mut)}
+.soonRow .info b{font-size:15px;color:var(--text)}
+.soonRow .tag{color:var(--text)}
+.when{margin:4px 0;font-size:14px}
+.wideLink{display:flex;align-items:center;justify-content:center;min-height:48px;margin:12px 0;padding:0 14px;border-radius:14px;background:var(--surface);color:var(--text);font-weight:650;text-align:center;text-decoration:none}
+.wideLink[hidden]{display:none}
+.soonRow:disabled{opacity:1;cursor:default}
