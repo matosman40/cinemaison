@@ -3,6 +3,7 @@ import datetime
 import gzip
 import json
 import os
+import re
 import sys
 import tempfile
 import threading
@@ -724,6 +725,27 @@ def main():
         raise AssertionError("sauvegarde invalide acceptée")
     core._save("config.json", before)
 
+    # profils enfants : âge, codes et demandes
+    import kids
+    assert [kids.rating_age(x) for x in ("fr/10", "-12", "PG-13", "TV-Y", "U", "", "NR")] == [10, 12, 13, 0, 0, None, None]
+    assert kids.allowed("", True, 6) and not kids.allowed("", False, 17) and not kids.allowed("fr/12", True, 10)
+    made = kids.add({"name": "Zoé", "age": 8, "code": "zoezoe1"}, lambda code: False)
+    assert made["profiles"][0]["code"] == kids.MASK
+    for bad in ({"name": "A", "age": 8, "code": "123"}, {"name": "B", "age": 8, "code": "zoezoe1"}, {"name": "", "age": 8, "code": "abcdef9"}):
+        try:
+            kids.add(bad, lambda code: False)
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("profil invalide accepté")
+    zoe = kids.by_code("zoezoe1")["id"]
+    try:
+        kids.ask(zoe, {"type": "movie", "id": 999999})
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("demande hors liste acceptée")
+
     # fiche détaillée
     core.save_config({"live": False})
     core.set_protected("movie:2", "SurCanal", False)
@@ -860,6 +882,31 @@ def main():
         assert status(path, {"ids": [1], "keys": []}, fam)[0] == 403, path
     core.save_config({"family_code": ""})
     assert status("/api/family", headers=fam)[0] == 401, "code retiré = accès fermé"
+
+    # accès enfant : son catalogue et ses demandes, strictement rien d'autre
+    core.save_config({"family_code": "famille1"})
+    kid = {**head, "Cookie": status("/api/login", {"password": "zoezoe1"})[1]["Set-Cookie"].split(";")[0]}
+    assert status("/api/kid", headers=kid)[0] == 200
+    with open(os.path.join(os.path.dirname(__file__), "..", "app", "server.py"), encoding="utf-8") as f:
+        routes = sorted(set(re.findall(r'"(/api/[\w/.-]+)"', f.read())))
+    assert len(routes) > 60, routes
+    public = {"/api/session", "/api/login", "/api/logout", "/api/setup"}
+    for path in routes:
+        if path in public:
+            continue
+        for who, cookie_, mine in (("enfant", kid, ("/api/kid", "/api/image", "/api/kid/ask")),
+                                   ("famille", fam, ("/api/family", "/api/image", "/api/family/keep"))):
+            if who == "famille":
+                cookie_ = {**head, "Cookie": status("/api/login", {"password": "famille1"})[1]["Set-Cookie"].split(";")[0]}
+            if path not in mine:
+                assert status(path, headers=cookie_)[0] == 403, (who, "GET", path)
+                assert status(path, {}, cookie_)[0] == 403, (who, "POST", path)
+    zoe_id = kids.store()["profiles"][0]["id"]
+    forged = {**head, "Cookie": kid["Cookie"].split("=")[0] + "=" + zoe_id + ".00"}
+    assert status("/api/kid", headers=forged)[0] == 401
+    kids.remove(zoe_id)
+    assert status("/api/kid", headers=kid)[0] == 401, "profil supprimé = accès fermé"
+    core.save_config({"family_code": ""})
 
     assert status("/api/password", {"old": "secret", "new": "nouveau1"}, auth)[0] == 200
     assert status("/api/state", headers=auth)[0] == 401, "l'ancienne session doit expirer"

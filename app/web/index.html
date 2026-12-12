@@ -32,9 +32,10 @@
 <section id="home" class="view">
   <header><h1>Nouveautés</h1><button type="button" class="round" id="gear" aria-label="Réglages"><svg aria-hidden="true"><use href="#i-gear"/></svg></button></header>
   <div id="hero"></div>
+  <div id="asksBlock" hidden><h2>Demandes des enfants</h2><div id="asksRows"></div></div>
   <button type="button" class="wide pri" id="tonightBtn">Que regarder ce soir ?</button>
   <div id="deckBlock" hidden><h2>Reprendre</h2><div class="rail" id="deckRail"></div></div>
-  <div class="cats" id="homeCats"><button type="button" data-cat="enfants">Enfants</button><button type="button" data-cat="animes">Animés</button><button type="button" data-cat="dramas">K-dramas</button></div>
+  <div class="cats" id="homeCats"><button type="button" data-cat="enfants">Enfants</button><button type="button" data-cat="animes">Animés</button><button type="button" data-cat="dramas">K-dramas</button><button type="button" data-cat="indonesien">Indonésien</button></div>
   <div id="wishBlock" hidden><h2>Ma liste</h2><div class="rail" id="wishRail"></div></div>
   <div id="greatBlock" hidden><h2>À ne pas rater</h2><p class="mut">Notés 8 et plus sur IMDb, dans tes abonnements, pas encore vus.</p><div class="rail" id="greatRail"></div></div>
   <div id="recentBlock" hidden>
@@ -128,7 +129,7 @@
 
 <section id="where" class="view" hidden>
   <header><h1>Découvrir</h1></header>
-  <div class="cats" id="whereCats"><button type="button" data-cat="enfants">Enfants</button><button type="button" data-cat="animes">Animés</button><button type="button" data-cat="dramas">K-dramas</button></div>
+  <div class="cats" id="whereCats"><button type="button" data-cat="enfants">Enfants</button><button type="button" data-cat="animes">Animés</button><button type="button" data-cat="dramas">K-dramas</button><button type="button" data-cat="indonesien">Indonésien</button></div>
   <div class="seg" id="whereKind"><button type="button" data-v="foryou" aria-pressed="true">Pour moi</button><button type="button" data-v="soon" aria-pressed="false">À venir</button><button type="button" data-v="seen" aria-pressed="false">Vus</button><button type="button" data-v="all" aria-pressed="false">Chercher</button></div>
   <div id="tonightView" hidden>
     <h2>Ce soir</h2>
@@ -285,6 +286,14 @@
     <label class="sw">Nouveaux épisodes et saisons (notification)<input type="checkbox" name="cal_alerts"></label>
     <label class="f">Adresse du fichier XMLTV (vide = XML TV Fr)</label><input type="url" name="tv_url" placeholder="https://…">
   </details>
+  <details class="panel"><summary>Profils enfants</summary>
+    <p class="mut">Chaque enfant entre son code sur l'écran de connexion. Il voit les titres de la maison adaptés à son âge et peut demander d'en ajouter : tu valides.</p>
+    <div id="kidList"></div>
+    <label class="f" for="kidName">Prénom</label><input id="kidName" maxlength="30" autocomplete="off">
+    <label class="f" for="kidAge">Âge</label><input id="kidAge" type="number" inputmode="numeric" min="2" max="17">
+    <label class="f" for="kidCode">Son code (6 caractères minimum)</label><input id="kidCode" type="password" autocomplete="new-password">
+    <button type="button" class="wide" id="kidAdd">Créer le profil</button>
+  </details>
   <div class="panel"><b>Diagnostic</b><p class="mut">Ce que l'application reconnaît sur ton serveur, ce qu'elle ignore et pourquoi.</p><button type="button" class="wide" id="diag">Lancer le diagnostic</button></div>
   <details class="panel"><summary>Mot de passe et famille</summary>
     <label class="f">Code famille (accès limité : voir les films et demander à les garder)</label><input type="password" name="family_code" form="form" autocomplete="new-password" placeholder="Vide : désactivé">
@@ -296,6 +305,16 @@
   <button class="pri wide">Enregistrer</button>
 </form>
 </section>
+</main>
+
+<main id="kid" hidden>
+  <header><h1 id="kidHello">Bonjour</h1><button type="button" id="kidOut">Quitter</button></header>
+  <p class="mut" id="kidInfo" role="status"></p>
+  <div id="kidAsks"></div>
+  <h2>Tes films à la maison</h2><div class="grid" id="kidFilms"></div>
+  <button type="button" class="wide" id="kidMore" hidden>Voir plus</button>
+  <h2>Tes séries</h2><div class="grid" id="kidShows"></div>
+  <h2>Tu aimerais voir ?</h2><div class="grid" id="kidIdeas"></div>
 </main>
 
 <main id="family" hidden>

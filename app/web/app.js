@@ -430,7 +430,8 @@ document.querySelectorAll("#whereKind button").forEach(b => b.onclick = () => {
 /* ---------- catégories ---------- */
 const CATS = {enfants: ["Pour les enfants", "Films familiaux jusqu'à 10 ans et séries jeunesse. Vérifie l'âge sur la fiche."],
   animes: ["Animés", "Animation japonaise, films et séries."],
-  dramas: ["Dramas", "Les K-dramas d'abord ; choisis un autre pays si tu veux."]};
+  dramas: ["Dramas", "Les K-dramas d'abord ; choisis un autre pays si tu veux."],
+  indonesien: ["Indonésien", "Films et séries tournés en indonésien."]};
 let cat = "", catLang = "ko", catKind = "movie", catSort = "imdb", catPage = 1, catTicket = 0;
 function segmentCat(value) {
   document.querySelectorAll("#whereCats button").forEach(b => b.setAttribute("aria-pressed", b.dataset.cat === value));
@@ -1284,6 +1285,73 @@ document.querySelectorAll("#libKind button").forEach(b => b.onclick = () => {
   libKind === "movies" ? lib || loadLibrary() : ser || loadSeries();
 });
 
+/* ---------- profils enfants ---------- */
+let kidData = null, kidShown = 30;
+const ASK_STATE = {wait: "En attente", yes: "Acceptée", no: "Pas cette fois"};
+function kidTile(t, extra) {
+  const poster = t.thumb ? img(t.thumb, 200, 300) : t.poster || "";
+  const cover = el("button", {type: "button", className: "tile"},
+    el("div", {className: "cover"}, picture(poster, "", icon("film"))), el("span", {className: "name", textContent: t.title}));
+  cover.onclick = () => {
+    sheet(el("div", {className: "gap"}), el("h2", {textContent: t.title}), el("p", {textContent: t.summary || "Pas de résumé."}));
+    $("#sheet").scrollTop = 0;
+  };
+  return extra ? el("div", {className: "tile"}, cover, extra) : cover;
+}
+function drawKid() {
+  const d = kidData;
+  $("#kidHello").textContent = "Bonjour " + d.name;
+  $("#kidInfo").textContent = d.errors.length ? "Certaines listes sont indisponibles pour le moment." : "";
+  $("#kidFilms").replaceChildren(...(d.films.length ? d.films.slice(0, kidShown).map(t => kidTile(t)) : [empty("Pas encore de film.")]));
+  $("#kidMore").hidden = d.films.length <= kidShown;
+  $("#kidShows").replaceChildren(...(d.shows.length ? d.shows.map(t => kidTile(t)) : [empty("Pas encore de série.")]));
+  const asked = new Set(d.asks.map(a => a.type + a.tmdb));
+  $("#kidIdeas").replaceChildren(...(d.ideas.length ? d.ideas.map(t => {
+    const b = button(asked.has(t.type + t.id) ? "Demandé" : "Demander", "pri", guard(async () => {
+      await api("/api/kid/ask", {type: t.type, id: t.id}); toast("Demande envoyée"); await enterKid();
+    }));
+    b.disabled = asked.has(t.type + t.id);
+    return kidTile(t, b);
+  }) : [empty("Rien à proposer pour le moment.")]));
+  $("#kidAsks").replaceChildren(...(d.asks.length ? [el("h2", {textContent: "Tes demandes"}),
+    ...d.asks.slice(0, 5).map(a => el("p", {textContent: `${a.title} : ${ASK_STATE[a.state]}`}))] : []));
+}
+async function enterKid() {
+  $("#login").hidden = true; $("#kid").hidden = false;
+  if (!kidData) $("#kidFilms").replaceChildren(...skeletons(6));
+  kidData = await api("/api/kid");
+  drawKid();
+}
+$("#kidMore").onclick = () => { kidShown += 30; drawKid(); };
+$("#kidOut").onclick = guard(async () => { await api("/api/logout", {}); location.reload(); });
+
+function drawKids(d) {                 // côté parents : demandes à l'accueil, profils dans les réglages
+  const waiting = d.asks.filter(a => a.state === "wait");
+  $("#asksBlock").hidden = !waiting.length;
+  $("#asksRows").replaceChildren(...waiting.map(a => {
+    const reply = yes => guard(async () => {
+      drawKids(await api("/api/kids/answer", {id: a.id, yes}));
+      toast(yes ? "Ajouté, la recherche est lancée" : "Demande refusée");
+    });
+    return el("div", {className: "ask"}, el("span", {className: "mini"}, picture(a.poster, "", icon("film"))),
+      el("div", {className: "info"}, el("b", {textContent: a.title}), el("p", {className: "mut", textContent: "Demandé par " + a.name}),
+        el("div", {className: "duo"}, button("Accepter", "pri", reply(true)), button("Refuser", "", reply(false)))));
+  }));
+  $("#kidList").replaceChildren(...d.profiles.map(p => el("div", {className: "version"},
+    el("p", {textContent: `${p.name}, ${p.age} ans`}),
+    button("Supprimer le profil", "wide", guard(async () => {
+      if (confirm(`Supprimer le profil de ${p.name} ?`)) drawKids(await api("/api/kids", {remove: p.id}));
+    })))));
+}
+async function loadKids() {
+  try { drawKids(await api("/api/kids")); } catch { $("#asksBlock").hidden = true; }
+}
+$("#kidAdd").onclick = guard(async () => {
+  drawKids(await api("/api/kids", {name: $("#kidName").value, age: $("#kidAge").value, code: $("#kidCode").value}));
+  $("#kidName").value = $("#kidAge").value = $("#kidCode").value = "";
+  toast("Profil créé");
+});
+
 /* ---------- accès famille ---------- */
 let famData = [], famShown = 60;
 function drawFamily() {
@@ -1346,6 +1414,7 @@ async function loadHome() {
   loadRecent();
   loadHomeSoon();
   loadGreat();
+  loadKids();
   loadDeck();
   loadWish();
   const key = period + source, known = releaseCache.get(key);
@@ -1656,6 +1725,7 @@ $("#loginForm").onsubmit = guard(async () => {
   $("#pw").value = ""; firstTime = false; await enter((await api("/api/session")).role);
 });
 async function enter(role) {
+  if (role?.startsWith("kid:")) return enterKid();
   if (role !== "family") return refresh();
   $("#login").hidden = true; $("#family").hidden = false;
   try { $("#famName").value = localStorage.getItem("pn_name") || ""; } catch (e) { /* facultatif */ }

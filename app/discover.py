@@ -115,6 +115,7 @@ def genres(kind):
 
 # catégories : filtres TMDB pour les films et pour les séries
 CATEGORIES = {
+    "indonesien": {"movie": {"with_original_language": "id"}, "tv": {"with_original_language": "id"}},
     "enfants": {"movie": {"with_genres": "10751", "without_genres": "27,53", "certification_country": "FR",
                           "certification.lte": "10"},
                 "tv": {"with_genres": "10762"}},
@@ -151,6 +152,8 @@ def discover(q):
         params.update(watch_region=cfg["region"], with_watch_providers="|".join(map(str, providers)),
                       with_watch_monetization_types="flatrate")
     params.update(category)
+    if q.get("age") in ("U", "10") and "certification.lte" in params:
+        params["certification.lte"] = q["age"]
     if q.get("maxrun") and kind == "movie":
         params["with_runtime.lte"] = int(q["maxrun"])
         params["with_runtime.gte"] = 40

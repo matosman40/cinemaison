@@ -327,3 +327,12 @@ button.actor{width:88px;overflow-wrap:anywhere}button.actor .mut{font-size:11px}
 .cats button[aria-pressed=true]{background:var(--raised)}
 #tonightBtn{margin-top:14px}
 .cover progress{position:absolute;left:8px;right:8px;bottom:8px;width:auto;height:5px;margin:0;background:#000a}
+.cats{grid-template-columns:repeat(2,1fr)}
+.cats button:nth-child(4){border-bottom:3px solid var(--accent)}
+@media (min-width:560px){.cats{grid-template-columns:repeat(4,1fr)}}
+#kid{max-width:720px}
+.ask{display:flex;gap:12px;padding:10px;margin-bottom:8px;border-radius:16px;background:var(--surface)}
+.ask .mini{flex:0 0 58px;height:87px;border-radius:10px;overflow:hidden;background:var(--raised);display:flex;align-items:center;justify-content:center}
+.ask .mini img{width:100%;height:100%;object-fit:cover}
+.ask .duo{margin:6px 0 0}
+#kidIdeas .tile>button:last-child{width:100%;margin-top:6px;min-height:38px;font-size:14px}

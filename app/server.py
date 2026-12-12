@@ -19,6 +19,7 @@ import evening
 import foryou
 import household
 import history
+import kids
 import library
 import media
 import trakt
@@ -88,6 +89,16 @@ def family_session():
     if len(code) < 6:
         return ""
     return hmac.new(auth()["secret"].encode(), ("famille:" + code).encode(), hashlib.sha256).hexdigest()
+
+
+def kid_session(profile):
+    text = f"enfant:{profile['id']}:{profile['code']}"
+    return profile["id"] + "." + hmac.new(auth()["secret"].encode(), text.encode(), hashlib.sha256).hexdigest()
+
+
+# tout ce qu'un accès restreint peut demander ; le reste est réservé à l'administrateur
+RESTRICTED = {"family": ("/api/family", "/api/image", "/api/family/keep"),
+              "kid": ("/api/kid", "/api/image", "/api/kid/ask")}
 
 
 def background(**kwargs):
@@ -192,7 +203,12 @@ class Handler(BaseHTTPRequestHandler):
         if hmac.compare_digest(value, session().encode()):
             return "admin"
         code = family_session()
-        return "family" if code and hmac.compare_digest(value, code.encode()) else None
+        if code and hmac.compare_digest(value, code.encode()):
+            return "family"
+        me = kids.profile(value.decode("ascii", "replace").partition(".")[0])
+        if me and hmac.compare_digest(value, kid_session(me).encode()):
+            return "kid:" + me["id"]
+        return None
 
     def login(self, value=None):
         cookie = f"{COOKIE}={value or session()}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict"
@@ -238,10 +254,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, {"setup": not has_password(), "role": role})
             if not role:
                 return self.reply(401, {"error": "mot de passe requis"})
-            if role == "family" and url.path not in ("/api/family", "/api/image"):
+            if role != "admin" and url.path not in RESTRICTED[role.partition(":")[0]]:
                 return self.reply(403, {"error": "réservé à l'administrateur"})
             q = {k: v[0] for k, v in parse_qs(url.query).items()}
-            if url.path == "/api/family":
+            if url.path == "/api/kid":
+                self.reply(200, kids.page(role.partition(":")[2]))
+            elif url.path == "/api/kids":
+                self.reply(200, kids.overview())
+            elif url.path == "/api/family":
                 self.reply(200, library.family())
             elif url.path == "/api/foryou":
                 self.reply(200, cache.get("foryou", 600, foryou.suggestions))
@@ -382,6 +402,9 @@ class Handler(BaseHTTPRequestHandler):
                     code = core.config()["family_code"]
                     if len(code) >= 6 and hmac.compare_digest(password.encode(), code.encode()):
                         return self.login(family_session())
+                    me = kids.by_code(password)
+                    if me:
+                        return self.login(kid_session(me))
                     time.sleep(2)
                 return self.reply(401, {"error": "mot de passe incorrect"})
             if self.path == "/api/logout":
@@ -389,6 +412,13 @@ class Handler(BaseHTTPRequestHandler):
             role = self.role()
             if not role:
                 return self.reply(401, {"error": "mot de passe requis"})
+            if role != "admin" and self.path not in RESTRICTED[role.partition(":")[0]]:
+                return self.reply(403, {"error": "réservé à l'administrateur"})
+            if self.path == "/api/kid/ask":
+                if not role.startswith("kid:"):
+                    return self.reply(403, {"error": "réservé aux enfants"})
+                cache.clear()
+                return self.reply(200, kids.ask(role.partition(":")[2], body))
             if self.path == "/api/family/keep":
                 return self.reply(200, library.family_keep(body["id"], body.get("name", "")))
             if role != "admin":
@@ -397,7 +427,7 @@ class Handler(BaseHTTPRequestHandler):
                 cache.clear()
             if self.path == "/api/config":
                 code = str(body.get("family_code", ""))
-                if code not in ("", "********") and (len(code) < 6 or check_password(code)):
+                if code not in ("", "********") and (len(code) < 6 or check_password(code) or kids.by_code(code)):
                     return self.reply(400, {"error": "Code famille : 6 caractères minimum, différent du mot de passe."})
                 jd = str(body.get("jd_url", "")).strip()
                 if jd and not jd.startswith(("http://", "https://")):
@@ -453,6 +483,13 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, household.sonarr_add(body["id"], body.get("mode")))
             elif self.path == "/api/restore":
                 self.reply(200, household.restore(body))
+            elif self.path == "/api/kids":
+                if body.get("remove"):
+                    return self.reply(200, kids.remove(str(body["remove"])))
+                taken = lambda code: check_password(code) or code == core.config()["family_code"]
+                self.reply(200, kids.add(body, taken))
+            elif self.path == "/api/kids/answer":
+                self.reply(200, kids.answer(str(body.get("id", "")), bool(body.get("yes"))))
             elif self.path == "/api/follow":
                 self.reply(200, upcoming.follow(body.get("type"), body.get("id", 0), bool(body.get("on"))))
             elif self.path == "/api/seen":

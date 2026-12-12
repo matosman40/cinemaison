@@ -97,7 +97,8 @@ def collect(cfg):
                 "critic": m.get("rating"), "mine": m.get("userRating"),
                 "streaming": [r.split(" : ", 1)[1] for r in
                               waiting.get("movie:" + rk, {}).get("reasons", []) if " : " in r],
-                "kept": mine, "kids": core.for_kids(m), "blocked": blocked}
+                "kept": mine, "kids": core.for_kids(m), "certificate": m.get("contentRating", ""),
+                "blocked": blocked}
             out[rk] = (card, action)
     foryou.remember({str(c["tmdbId"]): c["lastView"] for c, _ in out.values() if c["watched"] and c["tmdbId"]}, {})
     return scanner, out
