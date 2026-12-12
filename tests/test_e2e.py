@@ -162,6 +162,29 @@ class Fake(BaseHTTPRequestHandler):
                                                       "season_number": 3, "episode_number": 1},
                               "last_episode_to_air": {"air_date": str(day - datetime.timedelta(days=90)),
                                                       "season_number": 2, "episode_number": 8}})
+        if p == "/tmdb/tv/555/season/3":
+            day = datetime.date.today()
+            return self.send({"episodes": [{"air_date": str(day + datetime.timedelta(days=n)), "season_number": 3,
+                                            "episode_number": e} for e, n in ((1, 12), (2, 19))]})
+        if p == "/tmdb/movie/900":
+            return self.send({"id": 900, "title": "Riche", "overview": "Résumé", "release_date": "2024-01-01", "runtime": 125,
+                              "poster_path": "/p.jpg", "genres": [{"name": "Drame"}], "production_companies": [{"name": "Studio", "logo_path": "/s.png"}],
+                              "credits": {"cast": [{"id": 1, "name": "Bo", "character": "Héros", "profile_path": "/b.jpg"}],
+                                          "crew": [{"id": 2, "name": "Ana", "job": "Director"}]},
+                              "videos": {"results": [{"site": "YouTube", "key": "clip", "type": "Clip", "iso_639_1": "fr"},
+                                                     {"site": "YouTube", "key": "trailer-en", "type": "Trailer", "iso_639_1": "en"},
+                                                     {"site": "YouTube", "key": "trailer", "type": "Trailer", "iso_639_1": "fr"},
+                                                     {"site": "Vimeo", "key": "x", "type": "Trailer"}]},
+                              "images": {"logos": [{"file_path": "/en.png", "iso_639_1": "en"}, {"file_path": "/fr.png", "iso_639_1": "fr"}]},
+                              "release_dates": {"results": [{"iso_3166_1": "FR", "release_dates": [{"certification": "12"}]}]},
+                              "watch/providers": {"results": {"FR": {"flatrate": [{"provider_id": 8, "provider_name": "Netflix", "logo_path": "/n.jpg"}]}}}})
+        if p == "/tmdb/search/person":
+            return self.send({"results": [{"id": 2, "name": "Ana", "known_for_department": "Directing", "popularity": 3}]})
+        if p == "/tmdb/person/2":
+            return self.send({"name": "Ana", "biography": "Bio"})
+        if p == "/tmdb/person/2/combined_credits":
+            return self.send({"cast": [{"id": 7, "media_type": "tv", "name": "Plateau", "genre_ids": [10767]}],
+                              "crew": [{"id": 101, "media_type": "movie", "title": "Film", "job": "Director"}]})
         if p == "/tmdb/movie/556":
             day = datetime.date.today()
             dated = lambda n, kind: {"type": kind, "release_date": f"{day + datetime.timedelta(days=n)}T00:00:00.000Z"}
@@ -547,7 +570,9 @@ def main():
     assert upcoming.dates("tv", 555)["followed"] is False
     # fichier calendrier et notification du jour
     upcoming.follow("tv", 555, True)
+    assert [e["episode"] for e in upcoming.dates("tv", 555)["episodes"]] == [1, 2]
     feed_ics = upcoming.ics()
+    assert feed_ics.count("SUMMARY:Suite") == 2, feed_ics
     assert "BEGIN:VEVENT" in feed_ics and "SUMMARY:Suite : saison 3\\, épisode 1 (US)" in feed_ics, feed_ics
     # une saison sortie au-delà de la dernière regardée est signalée
     foryou.remember({}, {"555": 0}, {"555": 1})
@@ -560,6 +585,39 @@ def main():
     core.notify = real
     core.save_config({"ntfy_url": ""})
     upcoming.follow("tv", 555, False)
+
+    # guide : tout ce que le fichier donne est conservé
+    import io
+    import tv as guide_tv
+    later = lambda s: time.strftime("%Y%m%d%H%M%S +0000", time.gmtime(time.time() + s))
+    rich = (f'<tv><channel id="c"><display-name>Canal+</display-name><icon src="http://x/logo.png"/></channel>'
+            f'<programme channel="c" start="{later(60)}" stop="{later(3600)}"><title>Série X</title><desc>Résumé</desc>'
+            '<credits><director>Ana</director><actor>Bo</actor></credits><date>2024</date><category>Série</category>'
+            '<icon src="http://x/i.jpg"/><episode-num system="xmltv_ns">1.4.</episode-num></programme></tv>')
+    channels, programs = guide_tv.parse(io.BytesIO(rich.encode()), time.time())
+    shown = guide_tv.card(programs[0], {"channels": channels}, False, time.time())
+    assert (shown["img"], shown["ep"], shown["dir"], shown["cast"], shown["logo"]) == (
+        "https://x/i.jpg", "saison 2, épisode 5", ["Ana"], ["Bo"], "https://x/logo.png"), shown
+    import tvmeta
+    assert tvmeta.kind_of(["Série"]) == "tv" and tvmeta.kind_of(["Film : Action"]) == "movie"
+    assert tvmeta.kind_of(["Magazine du cinéma"]) == "" and tvmeta.kind_of(["Téléfilm"]) == "movie"
+    assert tvmeta.pick([{"title": "Autre"}, {"title": "Heat", "release_date": "1995-12-15"}], "Heat", "1995")
+    assert not tvmeta.pick([{"title": "Heat", "release_date": "1972-01-01"}], "Heat", "1995")
+
+    # fiche complète : vidéos triées, logos, acteurs, réalisateur, personnes
+    import media as sheets
+    fiche = sheets.title("movie", 900)
+    assert [v["key"] for v in fiche["videos"]] == ["trailer", "clip", "trailer-en"], fiche["videos"]
+    assert fiche["logo"].endswith("/w500/fr.png") and fiche["certificate"] == "12" and fiche["runtime"] == 125
+    assert fiche["directors"][0]["name"] == "Ana" and fiche["cast"][0]["role"] == "Héros"
+    assert fiche["studios"][0]["logo"].endswith("/s.png")
+    offre = fiche["platforms"]
+    assert [x["name"] for x in offre["included"] + offre["other"]] == ["Netflix"], offre
+    assert sheets.people("Ana")["items"][0]["job"] == "Réalisation" and sheets.people("An")["items"] == []
+    ana = sheets.person(2)
+    assert [x["title"] for x in ana["directed"]] == ["Film"] and ana["acted"] == [] and ana["biography"] == "Bio"
+    saison = sheets.season(555, 3)
+    assert [e["number"] for e in saison["episodes"]] == [1, 2], saison
 
     # fiche détaillée
     core.save_config({"live": False})

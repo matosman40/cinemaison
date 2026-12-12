@@ -91,6 +91,9 @@ async function openSheet(i) {
     if (a.photo) face.onerror = () => face.replaceWith(el("div", {className: "face"}));
     return el("div", {className: "actor"}, face, el("div", {textContent: a.name}), el("div", {className: "mut", textContent: a.role}));
   });
+  const full = d.tmdb_id && S.config.tmdb_key ? button("Bande-annonce, images et fiche complète", "wide", () =>
+    openWhere({type: d.type, id: d.tmdb_id, title: d.name, summary: d.summary, date: "", year: d.year || "",
+      backdrop: d.art ? img(d.art, 960, 540) : "", poster: "", seen: false}), "play") : "";
   const art = d.still || d.art || d.poster;
   const keepShow = el("button", {className: "wide", textContent: "Garder toute la série"});
   keepShow.onclick = guard(async () => { closeSheet(); await protect("show:" + i.show_rk, d.name + " (série entière)", true); });
@@ -105,7 +108,7 @@ async function openSheet(i) {
     text(d.directors.length ? "Réalisation : " + d.directors.join(", ") : "", "mut"),
     cast.length ? el("h3", {textContent: "Acteurs"}) : "", el("div", {className: "cast"}, ...cast),
     text(gb(d.size) + whenText(i), "mut"), ...d.files.map(f => text(f, "mut")),
-    pick, keep, i.show_rk ? keepShow : "");
+    full, pick, keep, i.show_rk ? keepShow : "");
 }
 const dateText = r => r.date ? new Date(r.date + "T12:00:00").toLocaleDateString("fr-FR", {day: "numeric", month: "long", year: "numeric"}) : r.year;
 const longDay = v => new Date(v + "T12:00:00").toLocaleDateString("fr-FR", {weekday: "short", day: "numeric", month: "long", year: "numeric"});
@@ -122,7 +125,7 @@ function datesBlock(d) {
   else {
     if (d.date) lines.push(`Première diffusion (${country(d.origin)}${d.network ? ", " + d.network : ""}) : ${longDay(d.date)}`);
     if (d.last) lines.push(`Dernier épisode sorti, ${episodeName(d.last)} : ${longDay(d.last.date)}`);
-    if (d.next) lines.push(`Prochain, ${episodeName(d.next)} : ${longDay(d.next.date)}`);
+    if (d.next) lines.push(...(d.episodes?.length ? d.episodes : [d.next]).map(e => `À venir, ${episodeName(e)} : ${longDay(e.date)}`));
     else if (d.status === "Ended" || d.status === "Canceled") lines.push(d.status === "Ended" ? "Série terminée" : "Série annulée");
     else lines.push("Prochain épisode : date pas encore annoncée");
   }
@@ -149,6 +152,8 @@ function soonRow(i) {
     if (i.unseen && !i.next) lines.push(i.reached && i.last.season > i.reached
       ? `Saison ${i.last.season} sortie, tu en es à la saison ${i.reached}`
       : `Dernier sorti : ${episodeName(i.last)}, le ${longDay(i.last.date)}`);
+    const after = (i.episodes || []).slice(1, 5);
+    if (after.length) lines.push("Puis : " + after.map(e => `ép. ${e.episode} le ${new Date(e.date + "T12:00:00").toLocaleDateString("fr-FR", {day: "numeric", month: "short"})}`).join(", "));
     if (i.unseen && i.next) lines.push("Des épisodes t'attendent");
     if (!i.next && !i.unseen) lines.push(i.last ? `Après la saison ${i.last.season}, pas encore de date` : "Pas encore de date");
   } else if (i.coming) lines.push(dateLine(i.coming), countdown(i.coming.date));
@@ -162,8 +167,38 @@ function soonRow(i) {
   b.onclick = () => openWhere(i);
   return b;
 }
+async function loadAiring() {             // un raccourci pour suivre ce qu'on regarde ailleurs que sur Plex
+  try {
+    const d = await api("/api/releases?period=week&source=abos");
+    $("#airingNow").hidden = !d.series.length;
+    $("#airingRail").replaceChildren(...d.series.map(tile));
+  } catch { $("#airingNow").hidden = true; }
+}
+$("#followForm").onsubmit = guard(async e => {
+  e.preventDefault();
+  const q = $("#followQuery").value.trim(), box = $("#followResults");
+  $("#followQuery").blur();
+  if (q.length < 2) return box.replaceChildren();
+  box.replaceChildren(el("p", {className: "mut", textContent: "Recherche…"}));
+  const found = (await api("/api/search?q=" + encodeURIComponent(q))).slice(0, 6);
+  box.replaceChildren(...(found.length ? found.map(r => {
+    const add = button("Suivre", "pri", guard(async () => {
+      await api("/api/follow", {type: r.type, id: r.id, on: true});
+      add.disabled = true; add.textContent = "Suivi"; toast(r.title + " ajouté au calendrier");
+      loadSoon();
+    }));
+    const info = el("button", {type: "button", className: "soonRow"},
+      el("span", {className: "mini"}, picture(r.poster, "", icon(r.type === "movie" ? "film" : "tv"))),
+      el("span", {className: "info"}, el("b", {textContent: r.title}),
+        el("span", {textContent: (r.type === "movie" ? "Film" : "Série") + (r.year ? " de " + r.year : "")})));
+    info.onclick = () => openWhere(r);
+    return el("div", {className: "found"}, info, add);
+  }) : [empty("Rien trouvé. Essaie avec le titre d'origine.")]));
+});
+$("#followQuery").oninput = () => { if (!$("#followQuery").value) $("#followResults").replaceChildren(); };
 let soonTicket = 0, soonData = null;
 async function loadSoon() {
+  loadAiring();
   const ticket = ++soonTicket;
   if (!soonData) $("#soonInfo").textContent = "Lecture des dates de sortie…";
   try { soonData = await api("/api/upcoming"); }
@@ -180,35 +215,150 @@ async function loadSoon() {
   $("#soonRows").replaceChildren(block("La suite t'attend", d.new),
     ...[...months].map(([name, list]) => block(name[0].toUpperCase() + name.slice(1), list)),
     block("Suite sans date", d.waiting), block("Films suivis", d.films),
-    d.soon.length + d.new.length + d.waiting.length + d.films.length ? "" : empty("Rien pour le moment. Les séries vues dans Plex ou Trakt arrivent ici ; tu peux aussi toucher « Suivre » sur une fiche."),
+    d.soon.length + d.new.length + d.waiting.length + d.films.length ? "" : empty("Rien pour le moment. Ajoute ci-dessus les séries que tu regardes ; celles vues dans Plex ou Trakt arrivent toutes seules."),
     d.ended ? el("p", {className: "mut", textContent: `${d.ended} série(s) terminée(s) ou annulée(s) non affichée(s).`}) : "");
 }
 let whereTicket = 0;
+const section = (title, ...nodes) => el("section", {className: "bloc"}, el("h3", {textContent: title}), ...nodes);
+const logoChip = p => el("span", {className: "brand"}, picture(p.logo, "", ""), el("span", {textContent: p.name}));
+function offerGroup(label, list) {
+  return list.length ? el("div", {}, el("h4", {textContent: label}), el("div", {className: "brands"}, ...list.map(logoChip))) : "";
+}
+function face(p, sub) {
+  const b = el("button", {type: "button", className: "actor"},
+    el("span", {className: "face"}, picture(p.photo, "", p.name.split(" ").map(w => w[0]).slice(0, 2).join(""))),
+    el("span", {textContent: p.name}), sub ? el("span", {className: "mut", textContent: sub}) : "");
+  b.onclick = () => openPerson(p);
+  return b;
+}
+// la vidéo n'est chargée qu'au toucher : rien n'est envoyé à YouTube avant
+function videoTile(v, stage) {
+  const b = el("button", {type: "button", className: "clip"},
+    el("span", {className: "thumbv"}, picture(`https://i.ytimg.com/vi/${encodeURIComponent(v.key)}/mqdefault.jpg`, "", ""), icon("play")),
+    el("span", {className: "name", textContent: v.name}),
+    el("span", {className: "sub", textContent: v.kind + (v.french ? " en français" : "")}));
+  b.onclick = () => playVideo(v, stage);
+  return b;
+}
+function playVideo(v, stage) {
+  const key = encodeURIComponent(v.key);
+  const frame = el("iframe", {title: v.name, allow: "autoplay; encrypted-media; picture-in-picture; fullscreen",
+    referrerPolicy: "strict-origin-when-cross-origin", allowFullscreen: true,
+    src: `https://www.youtube-nocookie.com/embed/${key}?autoplay=1&playsinline=1&rel=0&hl=fr&cc_lang_pref=fr`});
+  stage.replaceChildren(el("div", {className: "player"}, frame), el("a", {className: "mut ext", target: "_blank", rel: "noreferrer",
+    href: `https://www.youtube.com/watch?v=${key}`, textContent: "La vidéo ne démarre pas ? L'ouvrir dans YouTube"}));
+  stage.scrollIntoView({block: "nearest", behavior: "smooth"});
+}
+function episodeRow(e) {
+  const later = e.date && inDays(e.date) > 0;
+  return el("div", {className: "episode"},
+    el("span", {className: "still"}, picture(e.still, "", icon("tv"))),
+    el("div", {className: "info"},
+      el("b", {textContent: `${e.number}. ${e.name}`}),
+      el("span", {className: "mut", textContent: [e.date ? (later ? "Le " : "") + longDay(e.date) : "Date non annoncée",
+        e.runtime ? e.runtime + " min" : "", e.rating ? "★ " + e.rating.toFixed(1) : ""].filter(Boolean).join(", ")}),
+      el("p", {textContent: e.summary || (later ? "Résumé pas encore publié." : "Pas de résumé.")})));
+}
+function seasonsBlock(d) {
+  if (d.type !== "tv" || !d.seasons.length) return "";
+  const list = el("div"), pills = el("div", {className: "pills"});
+  let asked = 0;
+  async function pick(n) {
+    const ticket = ++asked;
+    pills.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", +b.dataset.v === n));
+    list.replaceChildren(el("div", {className: "episode sk"}), el("div", {className: "episode sk"}));
+    try {
+      const s = await api(`/api/season?id=${d.id}&n=${n}`);
+      if (ticket === asked) list.replaceChildren(s.summary ? el("p", {textContent: s.summary}) : "", ...s.episodes.map(episodeRow));
+    } catch (e) { if (ticket === asked) list.replaceChildren(empty(e.message)); }
+  }
+  pills.append(...d.seasons.map(s => {
+    const b = button(`Saison ${s.number}`, "", () => pick(s.number));
+    b.dataset.v = s.number;
+    return b;
+  }));
+  const block = section("Épisodes", pills, list);
+  const open = button(`Voir les épisodes (${d.seasons.length} saison${d.seasons.length > 1 ? "s" : ""})`, "wide", () => {
+    open.remove(); pills.hidden = list.hidden = false; pick(d.seasons.at(-1).number);
+  });
+  pills.hidden = list.hidden = true;
+  block.append(open);
+  return block;
+}
+function hero(r, d) {
+  const art = picture(d?.backdrop || r.backdrop, "art", el("div", {className: "gap"}));
+  const name = d?.logo ? el("img", {className: "titlelogo", alt: d.title, src: d.logo}) : el("h2", {textContent: d?.title || r.title});
+  if (d?.logo) name.onerror = () => name.replaceWith(el("h2", {textContent: d.title}));
+  return [art, name];
+}
 async function openWhere(r) {
   const ticket = ++whereTicket;
-  const head = () => [picture(r.backdrop, "art", el("div", {className: "gap"})), el("h2", {textContent: r.title}),
-    el("p", {className: "mut", textContent: dateText(r)}), el("div", {className: "tags"}, note(r))];
-  sheet(...head(), el("p", {className: "mut", textContent: "Recherche des offres…"}));
+  sheet(...hero(r), el("p", {className: "mut", textContent: dateText(r)}), el("div", {className: "tags"}, note(r)),
+    el("p", {textContent: r.summary}), el("p", {className: "mut", textContent: "Chargement de la fiche…"}));
   $("#sheet").scrollTop = 0;
-  let d;
   const later = api(`/api/dates?type=${r.type}&id=${r.id}`).catch(() => null);
-  const slot = el("div"), follow = el("div");
-  try { d = await api(`/api/where?type=${r.type}&id=${r.id}`); }
-  catch (e) { return sheet(...head(), el("p", {textContent: e.message}), el("p", {textContent: r.summary})); }
+  const slot = el("div"), follow = el("div"), stage = el("div");
+  const [w, t] = await Promise.allSettled([api(`/api/where?type=${r.type}&id=${r.id}`), api(`/api/title?type=${r.type}&id=${r.id}`)]);
   if (!$("#sheet").open || ticket !== whereTicket) return;
+  if (w.status === "rejected") return sheet(...hero(r), el("p", {textContent: w.reason.message}), el("p", {textContent: r.summary}));
+  const d = w.value, f = t.status === "fulfilled" ? t.value : null;
   later.then(when => { slot.replaceChildren(datesBlock(when)); follow.replaceChildren(followButton(r, when)); });
-  const block = (label, list) => list.length ? el("div", {}, el("h4", {textContent: label}),
-    el("div", {className: "tags"}, ...list.map(chip))) : "";
-  const nothing = !(d.included.length || d.other.length || d.free.length || d.rent.length || d.buy.length);
-  sheet(...head(), el("p", {textContent: r.summary}),
+  const names = list => list.map(name => ({name, logo: ""}));
+  const p = f?.platforms || {included: names(d.included), free: names(d.free), other: names(d.other), rent: names(d.rent), buy: names(d.buy)};
+  const nothing = !Object.values(p).some(list => list.length);
+  const videos = f?.videos || [];
+  const facts = f ? [f.date ? f.date.slice(0, 4) : "", f.type === "tv" && f.seasons.length ? f.seasons.length + " saison(s)" : "",
+    f.runtime ? (f.runtime >= 60 && f.type === "movie" ? Math.floor(f.runtime / 60) + " h " + String(f.runtime % 60).padStart(2, "0") : f.runtime + " min") : "",
+    f.certificate && f.certificate !== "U" ? (/^\d+$/.test(f.certificate) ? "-" + f.certificate : f.certificate) : ""] : [dateText(r)];
+  sheet(...hero(r, f),
+    el("div", {className: "tags facts"}, note(f || r), ...facts.filter(Boolean).map(chip), ...(f?.genres || []).map(chip)),
+    videos.length ? button(videos[0].kind === "Bande-annonce" ? "Voir la bande-annonce" : "Voir la vidéo", "wide pri play",
+      () => playVideo(videos[0], stage), "play") : "",
+    stage,
     el("p", {className: "server" + (d.server ? " yes" : ""), textContent: d.server === null ? "Serveur impossible à vérifier" : d.server ? "Déjà sur ton serveur" : "Pas trouvé sur ton serveur"}),
+    f?.tagline ? el("p", {className: "tagline", textContent: f.tagline}) : "",
+    el("p", {textContent: f?.summary || r.summary || "Pas de résumé disponible."}),
+    section("Où regarder", offerGroup("Inclus dans tes abonnements", p.included), offerGroup("Gratuit ou avec publicité", p.free),
+      offerGroup("Autres abonnements", p.other), offerGroup("Location", p.rent), offerGroup("Achat", p.buy),
+      nothing ? el("p", {textContent: "Aucune offre référencée pour le moment."}) : "",
+      r.type === "tv" ? el("p", {className: "mut", textContent: "Pour une série, l'offre peut varier selon la saison."}) : ""),
     slot,
-    block("Inclus dans tes abonnements", d.included), block("Gratuit ou avec publicité", d.free),
-    block("Autres abonnements", d.other), block("Location", d.rent), block("Achat", d.buy),
-    nothing ? el("p", {textContent: "Aucune offre référencée pour le moment."}) : "",
-    r.type === "tv" ? el("p", {className: "mut", textContent: "Pour une série, l'offre peut varier selon la saison."}) : "",
+    videos.length > 1 ? section("Vidéos et extraits", el("div", {className: "rail clips"}, ...videos.map(v => videoTile(v, stage)))) : "",
+    f ? seasonsBlock(f) : "",
+    f?.directors.length ? section(f.type === "tv" ? "Création" : "Réalisation", el("div", {className: "cast"}, ...f.directors.map(x => face(x)))) : "",
+    f?.cast.length ? section("Distribution", el("div", {className: "cast"}, ...f.cast.map(x => face(x, x.role)))) : "",
+    f?.stills.length ? section("Images", el("div", {className: "rail shots"}, ...f.stills.map(src => picture(src, "", "")))) : "",
+    f?.studios.length ? section(f.type === "tv" ? "Diffuseur" : "Studios", el("div", {className: "brands"}, ...f.studios.map(logoChip))) : "",
+    f?.similar.length ? section("Dans le même genre", el("div", {className: "rail"}, ...f.similar.map(tile))) : "",
+    t.status === "rejected" ? el("p", {className: "mut", textContent: "Fiche détaillée indisponible : " + t.reason.message}) : "",
     r.type === "movie" && d.server === false && S.config.radarr_url ? addButton(r) : "",
     follow, seenButton(r));
+  $("#sheet").scrollTop = 0;
+}
+async function openPerson(p) {
+  const ticket = ++whereTicket;
+  const head = el("div", {className: "who"}, el("span", {className: "portrait"}, picture(p.photo, "", icon("film"))),
+    el("div", {}, el("h2", {textContent: p.name}), el("p", {className: "mut", textContent: p.job || ""})));
+  sheet(el("div", {className: "gap"}), head, el("p", {className: "mut", textContent: "Chargement de la filmographie…"}));
+  $("#sheet").scrollTop = 0;
+  let d;
+  try { d = await api("/api/person?id=" + p.id); }
+  catch (e) { if (ticket === whereTicket) sheet(el("div", {className: "gap"}), head, el("p", {textContent: e.message})); return; }
+  if (!$("#sheet").open || ticket !== whereTicket) return;
+  if (d.born) head.querySelector("p").textContent = "Né(e) le " + dateText({date: d.born}) + (d.place ? " à " + d.place : "");
+  const bio = el("p", {className: "bio", textContent: d.biography});
+  bio.onclick = () => bio.classList.toggle("full");
+  const block = (title, list) => list.length ? section(`${title} (${list.length})`, el("div", {className: "grid"}, ...list.map(tile))) : "";
+  const blocks = [block("Réalisation", d.directed), block("À l'écran", d.acted)];
+  if (d.acted.length > d.directed.length * 2) blocks.reverse();
+  sheet(el("div", {className: "gap"}), head, d.biography ? bio : "", ...blocks);
+}
+async function loadPeople(query, box, current) {
+  let d;
+  try { d = await api("/api/people?q=" + encodeURIComponent(query)); } catch { return box.replaceChildren(); }
+  if (!current()) return;
+  box.replaceChildren(...(d.items.length ? [section("Réalisateurs, acteurs",
+    el("div", {className: "cast"}, ...d.items.map(x => face(x, x.job))))] : []));
 }
 function seenButton(r) {
   const b = button(r.seen ? "Le proposer à nouveau" : "Déjà vu, ne plus proposer", "wide", guard(async () => {
@@ -655,7 +805,7 @@ $("#sagaStart").onclick = guard(async () => {
 });
 
 /* ---------- programme TV ---------- */
-let tvTheme = "live", tvDay = 0, tvData = null, tvTicket = 0, tvTimer = 0;
+let tvTheme = "tonight", tvDay = 0, tvData = null, tvTicket = 0, tvTimer = 0, tvLimit = 60, tvRounds = 0;
 const hour = t => new Date(t * 1000).toLocaleTimeString("fr-FR", {hour: "2-digit", minute: "2-digit"});
 const weekday = t => new Date(t * 1000).toLocaleDateString("fr-FR", {weekday: "long", day: "numeric", month: "long"});
 function tvDays() {
@@ -690,58 +840,164 @@ function appFor(channel) {
 function appLink(key, className) {
   return el("a", {className, textContent: APPS[key][0], href: APPS[key][1], target: "_blank", rel: "noopener noreferrer"});
 }
-async function loadTv() {
+async function loadTv(again) {
   const ticket = ++tvTicket, query = $("#tvQuery").value.trim();
+  const inReplay = tvTheme === "replay" && !query;
+  if (again !== true) tvRounds = 0;
   clearTimeout(tvTimer);
   tvDays();
-  $("#tvDays").hidden = tvTheme === "live" || tvTheme === "fav" || tvTheme === "replay" || !!query;
-  if (tvTheme === "replay" && !query) {
-    $("#tvInfo").textContent = "Ouvre l'application pour revoir films, séries et émissions.";
-    return $("#tvList").replaceChildren(el("div", {className: "apps"}, ...Object.keys(APPS).map(k => appLink(k, "app"))));
-  }
+  $("#tvGuide").hidden = inReplay; $("#tvReplay").hidden = !inReplay;
+  if (inReplay) return loadReplay();
+  $("#tvDays").hidden = tvTheme === "live" || tvTheme === "fav" || !!query;
+  if (!query) $("#tvDemand").replaceChildren();
   if (!tvData) $("#tvList").replaceChildren(el("div", {className: "row sk tall"}), el("div", {className: "row sk tall"}));
   let d;
-  try { d = await api("/api/tv?" + new URLSearchParams({theme: tvTheme, day: tvDay, q: query})); }
+  const params = {theme: tvTheme, day: tvDay, q: query, channel: $("#tvChannel").value, limit: tvLimit};
+  try { d = await api("/api/tv?" + new URLSearchParams(params)); }
   catch (e) { return $("#tvList").replaceChildren(empty(e.message)); }
   if (ticket !== tvTicket) return;
   tvData = d;
+  tvChannels(d.channels);
+  if (query && again !== true) loadDemand(query, ticket);
   if (d.loading) {
     $("#tvInfo").textContent = "Téléchargement du programme, une à deux minutes la première fois…";
-    tvTimer = setTimeout(() => { if (tab === "tv") loadTv(); }, 5000);
+    tvTimer = setTimeout(() => { if (tab === "tv") loadTv(true); }, 5000);
     return;
   }
-  $("#tvInfo").textContent = d.updated ? `${d.total} programme(s)` + (d.total > d.items.length ? `, les ${d.items.length} premiers affichés` : "") + `. Mis à jour le ${d.updated}.` : "";
+  $("#tvInfo").textContent = d.updated ? `${query ? "À la télé : " : ""}${d.total} programme(s). Mis à jour le ${d.updated}.` : "";
   let day = "";
   const nodes = [];
   for (const p of d.items) {
     const label = weekday(p.start);
-    if (!p.live && label !== day) { day = label; nodes.push(el("h4", {textContent: label})); }
+    if (!p.live && tvTheme !== "tonight" && label !== day) { day = label; nodes.push(el("h4", {textContent: label})); }
     nodes.push(tvRow(p));
   }
   const none = tvTheme === "fav" && !d.words.length ? "Aucun favori pour le moment. Touche « Favoris » pour ajouter une équipe ou un sport."
-    : d.error ? "Programme indisponible : " + d.error : "Rien à afficher avec ce choix.";
+    : d.error ? "Programme indisponible : " + d.error : "Rien à la télé avec ce choix.";
   $("#tvList").replaceChildren(...(nodes.length ? nodes : [empty(none)]));
+  $("#tvMore").hidden = d.total <= d.items.length || tvLimit >= 600;
+  // les affiches et les notes arrivent au fil de l'eau
+  if (d.pending && tvRounds++ < 4) tvTimer = setTimeout(() => { if (tab === "tv") loadTv(true); }, 3500);
 }
+function tvChannels(list) {
+  const select = $("#tvChannel"), shown = list.filter(c => !c.hidden);
+  if (select.options.length === shown.length + 1) return;
+  const chosen = select.value;
+  select.replaceChildren(el("option", {value: "", textContent: "Toutes les chaînes"}),
+    ...shown.slice().sort((a, b) => a.name.localeCompare(b.name, "fr", {numeric: true}))
+      .map(c => el("option", {value: c.id, textContent: c.name})));
+  select.value = chosen;
+}
+const duration = p => { const m = Math.round((p.stop - p.start) / 60); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}`; };
+const tvImage = p => p.img || p.meta?.backdrop || p.meta?.poster || "";
+const tvNotes = p => [p.meta ? note(p.meta) : "", p.stars ? el("span", {className: "score", textContent: "Presse " + p.stars}) : "",
+  p.meta?.owned ? chip("Sur ton serveur") : "", p.meta?.seen ? chip("Vu") : ""].filter(Boolean);
+const channelLogo = p => p.logo ? picture(p.logo, "chan", "") : "";
 function tvRow(p) {
   const bar = p.live ? el("progress", {max: p.stop - p.start, value: Date.now() / 1000 - p.start, ariaLabel: "Avancement"}) : "";
+  const about = [p.ep || "", p.sub || ""].filter(Boolean).join(", ");
+  const kind = [p.categories[0] || "", p.year || ""].filter(Boolean).join(", ");
   const row = el("button", {type: "button", className: "prog" + (p.favorite ? " fav" : "")},
-    el("span", {className: "time"}, hour(p.start), el("small", {textContent: hour(p.stop)})),
-    el("span", {className: "info"}, el("b", {textContent: p.title}), p.sub ? el("span", {textContent: p.sub}) : "",
-      el("small", {textContent: p.channel + (p.live ? ", en cours" : "") + (p.replay ? ", rediffusion" : "")}), bar));
-  row.onclick = () => {
-    const word = el("input", {value: p.title.split(":")[0].trim(), maxLength: 60, ariaLabel: "Mot à suivre"});
-    sheet(el("div", {className: "gap"}), el("h2", {textContent: p.title}), p.sub ? el("p", {textContent: p.sub}) : "",
-      el("p", {className: "mut", textContent: `${p.channel}, ${weekday(p.start)} de ${hour(p.start)} à ${hour(p.stop)}`}),
-      p.category ? el("div", {className: "tags"}, chip(p.category)) : "", el("p", {textContent: p.desc}),
-      Object.assign(appLink(appFor(p.channel), "open"), {textContent: "Ouvrir " + APPS[appFor(p.channel)][0]}),
-      el("label", {className: "f", textContent: "Suivre une équipe, un sport ou une émission"}), word,
-      button("Ajouter aux favoris", "wide pri", guard(async () => {
-        await saveFav({words: [...tvData.words, word.value]});
-        closeSheet(); toast("Ajouté aux favoris"); loadTv();
-      })));
-  };
+    el("span", {className: "shot"}, picture(tvImage(p), "", icon("tv")), el("span", {className: "at", textContent: hour(p.start)})),
+    el("span", {className: "info"}, el("b", {textContent: p.title}), about ? el("span", {textContent: about}) : "",
+      el("small", {}, channelLogo(p), `${p.channel}, ${p.live ? "en cours" : duration(p)}${p.replay ? ", rediffusion" : ""}`),
+      kind ? el("small", {textContent: kind}) : "", el("span", {className: "tags"}, ...tvNotes(p)), bar));
+  row.onclick = () => tvSheet(p);
   return row;
 }
+async function tvSheet(p) {
+  const word = el("input", {value: p.title.split(":")[0].trim(), maxLength: 60, ariaLabel: "Mot à suivre"});
+  const others = el("div"), app = appFor(p.channel);
+  const line = (label, value) => value ? el("p", {className: "when"}, el("b", {textContent: label + " : "}), value) : "";
+  const meta = p.meta;
+  sheet(picture(tvImage(p), "art", el("div", {className: "gap"})), el("h2", {textContent: p.title}),
+    p.ep || p.sub ? el("p", {textContent: [p.ep, p.sub].filter(Boolean).join(", ")}) : "",
+    el("p", {className: "mut"}, channelLogo(p), `${p.channel}, ${weekday(p.start)} de ${hour(p.start)} à ${hour(p.stop)} (${duration(p)})`),
+    el("div", {className: "tags"}, ...tvNotes(p), ...p.categories.map(chip), ...[p.year, p.country, p.age].filter(Boolean).map(chip)),
+    el("p", {textContent: p.desc || meta?.summary || ""}),
+    line("Réalisation", p.dir?.join(", ")), line("Avec", p.cast?.join(", ")),
+    meta ? button("Voir la fiche complète", "wide pri play", () => openWhere(meta), "play") : "",
+    Object.assign(appLink(app, "open"), {textContent: "Ouvrir " + APPS[app][0]}),
+    others,
+    el("label", {className: "f", textContent: "Suivre une équipe, un sport ou une émission"}), word,
+    button("Ajouter aux favoris", "wide", guard(async () => {
+      await saveFav({words: [...tvData.words, word.value]});
+      closeSheet(); toast("Ajouté aux favoris"); loadTv();
+    })));
+  $("#sheet").scrollTop = 0;
+  const ticket = ++whereTicket;
+  let d;
+  try { d = await api("/api/tv/airings?" + new URLSearchParams({title: p.title})); } catch { return; }
+  const next = d.items.filter(x => x.start !== p.start || x.channel !== p.channel);
+  if (ticket !== whereTicket || !next.length) return;
+  others.replaceChildren(el("h4", {textContent: "Autres diffusions"}), ...next.map(x => el("p", {className: "when",
+    textContent: `${weekday(x.start)} à ${hour(x.start)}, ${x.channel}${x.ep ? ", " + x.ep : ""}`})));
+}
+const offerLines = o => !o ? ["Offres impossibles à vérifier"] : [
+  o.included.length ? "Inclus : " + o.included.join(", ") : "", o.free.length ? "Gratuit ou replay : " + o.free.join(", ") : "",
+  o.other.length ? "Autres abonnements : " + o.other.join(", ") : ""].filter(Boolean);
+async function loadDemand(query, ticket) {
+  if (query.length < 2) return $("#tvDemand").replaceChildren();
+  $("#tvDemand").replaceChildren(el("p", {className: "mut", textContent: "Recherche à la demande…"}));
+  const names = el("div");
+  loadPeople(query, names, () => names.isConnected);
+  let d;
+  try { d = await api("/api/find?q=" + encodeURIComponent(query)); }
+  catch (e) { return $("#tvDemand").replaceChildren(empty(e.message)); }
+  if (ticket !== tvTicket && $("#tvQuery").value.trim() !== query) return;
+  $("#tvDemand").replaceChildren(names, el("h2", {textContent: "Où regarder à la demande"}), ...(d.items.length ? d.items.map(r => {
+    const lines = offerLines(r.offers);
+    const b = el("button", {type: "button", className: "soonRow"},
+      el("span", {className: "mini"}, picture(r.poster, "", icon(r.type === "movie" ? "film" : "tv"))),
+      el("span", {className: "info"}, el("b", {textContent: r.title}),
+        el("span", {textContent: [r.type === "movie" ? "Film" : "Série", r.year, r.imdb ? "IMDb " + r.imdb.toFixed(1) : ""].filter(Boolean).join(", ")}),
+        r.owned ? el("span", {className: "tag", textContent: "Sur ton serveur"}) : "",
+        ...(lines.length ? lines : ["Pas d'offre par abonnement ni gratuite"]).map(t => el("span", {textContent: t}))));
+    b.onclick = () => openWhere(r);
+    return b;
+  }) : [empty("Aucun film ou série de ce nom.")]));
+}
+let rpList = null, rpId = 0, rpKind = "movie", rpPage = 1, rpTicket = 0;
+async function loadReplay() {
+  $("#rpApps").replaceChildren(...Object.keys(APPS).map(k => appLink(k, "app")));
+  if (!rpList) {
+    try { rpList = (await api("/api/replay/platforms")).platforms; }
+    catch (e) { return $("#rpInfo").textContent = e.message; }
+    rpId = rpList[0]?.id || 0;
+    $("#rpPlatform").replaceChildren(...rpList.map(p => {
+      const b = el("button", {type: "button", ariaPressed: p.id === rpId}, picture(p.logo, "", ""), p.name);
+      b.dataset.v = p.id;
+      b.onclick = () => { rpId = p.id; segment($("#rpPlatform"), String(p.id)); drawReplay(1); };
+      return b;
+    }));
+  }
+  drawReplay(1);
+}
+async function drawReplay(page) {
+  const ticket = ++rpTicket;
+  if (!rpId) return $("#rpInfo").textContent = "Aucune plateforme trouvée.";
+  if (page === 1) $("#rpGrid").replaceChildren(...skeletons(6));
+  $("#rpInfo").textContent = "";
+  let d;
+  try { d = await api(`/api/replay?platform=${rpId}&type=${rpKind}&page=${page}`); }
+  catch (e) { return $("#rpInfo").textContent = e.message; }
+  if (ticket !== rpTicket) return;
+  rpPage = page;
+  const tiles = d.items.map(tile);
+  page === 1 ? $("#rpGrid").replaceChildren(...tiles) : $("#rpGrid").append(...tiles);
+  $("#rpInfo").textContent = d.items.length || page > 1 ? "Les plus populaires d'abord. La liste des replays gratuits peut être incomplète." : "Rien de référencé sur cette application.";
+  $("#rpMore").hidden = !d.more;
+}
+$("#rpMore").onclick = () => drawReplay(rpPage + 1);
+document.querySelectorAll("#rpKind button").forEach(b => b.onclick = () => { rpKind = b.dataset.v; segment($("#rpKind"), rpKind); drawReplay(1); });
+$("#tvMore").onclick = () => { tvLimit += 90; loadTv(); };
+$("#tvChannel").onchange = () => {
+  tvLimit = 60;
+  if ($("#tvChannel").value && (tvTheme === "tonight" || tvTheme === "live")) {   // une chaîne choisie : toute sa journée
+    tvTheme = "all"; segment($("#tvTheme"), tvTheme);
+  }
+  loadTv();
+};
 async function saveFav(change) {
   const d = await api("/api/tv/favorites", change);
   tvData.words = d.words;
@@ -926,19 +1182,47 @@ async function loadHome() {
   releaseCache.set(key, d);
   if (!known || JSON.stringify(known) !== JSON.stringify(d)) drawHome(d);
 }
+function drawHero(list) {
+  const slides = list.map(r => {
+    const name = el("div", {className: "heroName"}, el("h2", {textContent: r.title}));
+    const where = el("div", {className: "heroWhere"}, note(r));
+    const h = el("button", {type: "button", className: "hero"}, picture(r.backdrop, ""), el("div", {className: "over"}, name, where));
+    h.onclick = () => openWhere(r);
+    h.dress = async () => {           // logo du titre et plateformes, demandés quand l'affiche devient visible
+      h.dress = null;
+      try {
+        const f = await api(`/api/title?type=${r.type}&id=${r.id}`);
+        if (f.logo) {
+          const logo = el("img", {className: "titlelogo", alt: r.title, src: f.logo});
+          logo.onerror = () => logo.replaceWith(el("h2", {textContent: r.title}));
+          name.replaceChildren(logo);
+        }
+        const on = [...f.platforms.included, ...f.platforms.free].filter(x => x.logo).slice(0, 4);
+        where.append(...on.map(x => el("img", {className: "mini-brand", alt: x.name, title: x.name, src: x.logo})));
+      } catch { /* l'affiche se suffit à elle-même */ }
+    };
+    return h;
+  });
+  if (!slides.length) return $("#hero").replaceChildren();
+  const rail = el("div", {className: "heroes"}, ...slides);
+  const dots = el("div", {className: "dots"}, ...(slides.length > 1 ? slides.map(() => el("span")) : []));
+  const current = () => {
+    const n = Math.max(0, Math.min(slides.length - 1, Math.round(rail.scrollLeft / (slides[0]?.offsetWidth + 12 || 1))));
+    [...dots.children].forEach((x, i) => x.classList.toggle("on", i === n));
+    slides[n]?.dress?.(); slides[n + 1]?.dress?.();
+  };
+  rail.onscroll = current;
+  $("#hero").replaceChildren(rail, dots);
+  current();
+}
 function drawHome(d) {
   const when = period === "day" ? "aujourd'hui" : "ces 7 derniers jours";
   const titles = {tendances: ["Films qui montent", "Séries qui montent"], cinema: ["Films au cinéma", "Nouvelles séries"],
     vod: ["Films en VOD", "Nouveaux épisodes en VOD"], plateformes: ["Films sur les plateformes", "Épisodes sur les plateformes"],
     abos: ["Films dans mes abonnements", "Épisodes dans mes abonnements"]}[source];
   $("#moviesTitle").textContent = titles[0]; $("#seriesTitle").textContent = titles[1];
-  const best = [...d.movies, ...d.series].find(r => r.backdrop);
-  if (best) {
-    const h = el("button", {type: "button", className: "hero"}, picture(best.backdrop, ""),
-      el("div", {className: "over"}, el("h2", {textContent: best.title}), note(best)));
-    h.onclick = () => openWhere(best);
-    $("#hero").replaceChildren(h);
-  } else $("#hero").replaceChildren();
+  const mix = d.movies.flatMap((m, n) => [m, d.series[n]]).concat(d.series.slice(d.movies.length));
+  drawHero(mix.filter(r => r?.backdrop).slice(0, 6));
   $("#homeMovies").replaceChildren(...(d.movies.length ? d.movies.map(tile) : [empty("Aucun film " + when + ".")]));
   $("#homeSeries").replaceChildren(...(d.series.length ? d.series.map(tile) : [empty("Aucune série " + when + ".")]));
 }
@@ -1002,9 +1286,11 @@ document.querySelectorAll("#filters select, #dHide, #dUnseen").forEach(f => f.on
 $("#more").onclick = guard(() => loadDiscover(true));
 $("#searchForm").onsubmit = guard(async () => {
   $("#query").blur();
-  if (!$("#query").value.trim()) return loadDiscover();
+  if (!$("#query").value.trim()) { $("#people").replaceChildren(); return loadDiscover(); }
   const ticket = ++dRequest;
   $("#more").hidden = true; $("#dInfo").textContent = "Résultats de la recherche (vide le champ puis OK pour revenir).";
+  $("#people").replaceChildren();
+  loadPeople($("#query").value.trim(), $("#people"), () => ticket === dRequest);
   const list = await api("/api/search?q=" + encodeURIComponent($("#query").value));
   if (ticket !== dRequest) return;
   $("#results").replaceChildren(...(list.length ? list.map(tile) : [empty("Aucun résultat. Vérifie l'orthographe du titre.")]));

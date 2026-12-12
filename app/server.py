@@ -18,9 +18,11 @@ import discover
 import foryou
 import history
 import library
+import media
 import trakt
 import upcoming
 import tv
+import tvmeta
 
 # facultatif : impose le mot de passe ; sinon il est créé à la première ouverture
 ENV_PASSWORD = os.environ.get("APP_PASSWORD", "")
@@ -32,7 +34,7 @@ PUBLIC = {"/icon.png": "image/png", "/manifest.json": "application/manifest+json
           "/app.css": "text/css", "/app.js": "text/javascript", "/font.woff2": "font/woff2"}
 # aucune ressource externe en dehors des images
 CSP = ("default-src 'self'; img-src 'self' https: data:; object-src 'none'; "
-       "base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+       "base-uri 'none'; frame-src https://www.youtube-nocookie.com; form-action 'self'; frame-ancestors 'none'")
 # nom propre à l'application : les cookies sont partagés par tous les ports du serveur
 COOKIE = "pn_session"
 login_lock = threading.Lock()      # un seul essai de mot de passe à la fois
@@ -254,7 +256,33 @@ class Handler(BaseHTTPRequestHandler):
             elif url.path == "/api/trakt":
                 self.reply(200, trakt.status())
             elif url.path == "/api/tv":
-                self.reply(200, tv.guide(q))
+                data = tv.guide(q)
+                data["pending"] = tvmeta.enrich(data["items"])
+                self.reply(200, data)
+            elif url.path == "/api/tv/airings":
+                data = {"items": tv.airings(q.get("title", ""))}
+                tvmeta.enrich(data["items"])
+                self.reply(200, data)
+            elif url.path == "/api/find":
+                text = q.get("q", "")[:80]
+                self.reply(200, cache.get("find:" + text.lower(), 900, lambda: discover.find(text)))
+            elif url.path == "/api/replay/platforms":
+                self.reply(200, cache.get("replay:platforms", 86400, discover.replay_platforms))
+            elif url.path == "/api/replay":
+                key = "replay:{}:{}:{}".format(q.get("platform"), q.get("type"), q.get("page"))
+                self.reply(200, cache.get(key, 3600, lambda: discover.replay(q)))
+            elif url.path == "/api/title":
+                key = "title:{}:{}".format(q.get("type"), q.get("id"))
+                self.reply(200, cache.get(key, 3600, lambda: media.title(q.get("type"), q.get("id", "0"))))
+            elif url.path == "/api/season":
+                key = "season:{}:{}".format(q.get("id"), q.get("n"))
+                self.reply(200, cache.get(key, 3600, lambda: media.season(q.get("id", "0"), q.get("n", "1"))))
+            elif url.path == "/api/people":
+                text = q.get("q", "")[:80]
+                self.reply(200, cache.get("people:" + text.lower(), 900, lambda: media.people(text)))
+            elif url.path == "/api/person":
+                key = "person:" + q.get("id", "0")
+                self.reply(200, cache.get(key, 3600, lambda: media.person(q.get("id", "0"))))
             elif url.path == "/api/sagas":
                 self.reply(200, library.sagas())
             elif url.path == "/api/radarr-options":

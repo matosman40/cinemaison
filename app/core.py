@@ -314,8 +314,9 @@ def provider_list(cfg):
     for kind in ("movie", "tv"):
         data = tmdb(cfg, f"/watch/providers/{kind}", watch_region=cfg["region"], language="fr-FR")
         for p in data["results"]:
-            out[p["provider_id"]] = p["provider_name"]
-    return sorted(({"id": i, "name": n, "brand": brand(n)} for i, n in out.items()),
+            logo = p.get("logo_path")
+            out[p["provider_id"]] = (p["provider_name"], "https://image.tmdb.org/t/p/w92" + logo if logo else "")
+    return sorted(({"id": i, "name": n, "brand": brand(n), "logo": logo} for i, (n, logo) in out.items()),
                   key=lambda p: p["name"].lower())
 
 
@@ -388,6 +389,7 @@ def details(key):
                     for r in base.get("Role", [])[:15]],
            "files": files_of(ep), "reasons": item["reasons"], "size": item["size"]}
     tmdb_id = guid(base, "tmdb")
+    out["tmdb_id"], out["type"] = tmdb_id, "tv" if item["show_rk"] else "movie"
     if cfg["tmdb_key"] and tmdb_id and not (out["summary"] and out["cast"]):
         try:
             kind = "tv" if item["show_rk"] else "movie"

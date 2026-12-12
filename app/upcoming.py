@@ -125,6 +125,15 @@ def fetch(cfg, kind, tmdb_id):
     providers = core.tmdb(cfg, f"/tv/{tmdb_id}/season/{out['season']}/watch/providers") if out["season"] \
         else info.get("watch/providers", {})
     out["included"] = mine(cfg, providers)
+    out["episodes"] = [out["next"]] if out["next"] else []
+    if out["next"]:                      # tout le reste de la saison déjà daté
+        today = datetime.date.today().isoformat()
+        try:
+            season = core.tmdb(cfg, f"/tv/{tmdb_id}/season/{out['season']}", language="fr-FR")
+            coming = [e for e in map(episode, season.get("episodes", [])) if e and e["date"] >= today]
+            out["episodes"] = coming[:15] or out["episodes"]
+        except RuntimeError:
+            pass
     return out
 
 
@@ -238,13 +247,15 @@ def ics():
 
     stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
     lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//PlexNettoyeur//FR", "CALSCALE:GREGORIAN"]
+    events = []
     for item in overview()["soon"]:
-        day = datetime.date.fromisoformat(item["when"])
         if item["type"] == "tv":
-            what = f"saison {item['next']['season']}, épisode {item['next']['episode']}"
-            country = item["origin"]
+            events += [(item, e["date"], f"saison {e['season']}, épisode {e['episode']}", item["origin"])
+                       for e in item.get("episodes") or [item["next"]]]
         else:
-            what, country = item["coming"]["label"], item["coming"]["country"]
+            events.append((item, item["when"], item["coming"]["label"], item["coming"]["country"]))
+    for item, when, what, country in events:
+        day = datetime.date.fromisoformat(when)
         lines += ["BEGIN:VEVENT", f"UID:{item['type']}-{item['id']}-{day:%Y%m%d}@plexnettoyeur", f"DTSTAMP:{stamp}",
                   f"DTSTART;VALUE=DATE:{day:%Y%m%d}",
                   f"DTEND;VALUE=DATE:{day + datetime.timedelta(days=1):%Y%m%d}",

@@ -201,6 +201,61 @@ def search(query):
     return foryou.flag([cards[(r["media_type"], r["id"])] for r in found])
 
 
+# applications de replay et de vidéo à la demande, telles que TMDB (JustWatch) les nomme en France
+REPLAY = ("canal", "france tv", "france.tv", "tf1", "m6", "arte", "netflix", "apple tv", "paramount", "hbo max",
+          "max", "prime video", "disney", "ocs", "rmc")
+
+
+def offers(cfg, kind, tmdb_id):
+    """Plateformes d'un titre : incluses dans l'abonnement, gratuites, autres."""
+    try:
+        data = core.tmdb(cfg, f"/{kind}/{tmdb_id}/watch/providers").get("results", {}).get(cfg["region"], {})
+    except RuntimeError:
+        return None
+    flat = data.get("flatrate", [])
+    return {"included": sorted({p["provider_name"] for p in flat if p["provider_id"] in cfg["providers"]}),
+            "free": sorted({p["provider_name"] for g in ("free", "ads") for p in data.get(g, [])}),
+            "other": sorted({p["provider_name"] for p in flat if p["provider_id"] not in cfg["providers"]})}
+
+
+def find(query):
+    """Recherche « où regarder » : chaque résultat avec ses plateformes."""
+    cfg = core.config()
+    if len(query.strip()) < 2 or not cfg["tmdb_key"]:
+        return {"items": []}
+    cards = search(query)[:12]
+    with ThreadPoolExecutor(8) as pool:
+        where = list(pool.map(lambda c: offers(cfg, c["type"], c["id"]), cards))
+    return {"items": [{**c, "offers": o} for c, o in zip(cards, where)]}
+
+
+def replay_platforms():
+    cfg = core.config()
+    if not cfg["tmdb_key"]:
+        raise RuntimeError("Saisis la clé TMDB dans les réglages.")
+    out = []
+    for p in core.provider_list(cfg):
+        name = p["name"].lower()
+        if "channel" not in name and any(name == w or name.startswith((w + " ", w + "+", w + ".")) for w in REPLAY):
+            out.append({"id": p["id"], "name": p["name"], "logo": p.get("logo", ""), "mine": p["id"] in cfg["providers"]})
+    return {"platforms": sorted(out, key=lambda p: (not p["mine"], p["name"].lower()))}
+
+
+def replay(q):
+    """Films ou séries disponibles sur une application, les plus populaires d'abord."""
+    cfg = core.config()
+    if not cfg["tmdb_key"]:
+        raise RuntimeError("Saisis la clé TMDB dans les réglages.")
+    kind = "tv" if q.get("type") == "tv" else "movie"
+    page = max(1, min(25, int(q.get("page", 1))))
+    data = core.tmdb(cfg, f"/discover/{kind}", language="fr-FR", include_adult="false", sort_by="popularity.desc",
+                     watch_region=cfg["region"], with_watch_providers=str(int(q.get("platform", 0))),
+                     with_watch_monetization_types="flatrate|free|ads", page=page)
+    import foryou
+    return {"items": foryou.flag(present(cfg, kind, data.get("results", []))[0]),
+            "page": page, "more": page < min(25, data.get("total_pages", 1))}
+
+
 def releases(q):
     """Films et séries : tendances, cinéma, VOD, plateformes ou mes abonnements."""
     cfg = core.config()

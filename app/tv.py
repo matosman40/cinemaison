@@ -22,15 +22,16 @@ RETRY = 900                  # après un échec
 # l'ordre compte : la première famille qui correspond gagne
 GROUPS = [
     ("docs", r"docs\b|planete|national geographic|nat ?geo|discovery|histoire|ushuaia|science|seasons|^arte$|rmc decouverte|animaux"),
-    ("jeunesse", r"canal ?\+ kids|^gulli$|^boomerang$|^okoo|^piwi|^teletoon ?\+$|^tiji$"),
+    ("jeunesse", r"canal ?\+ kids|^gulli$|^boomerang|^okoo|^piwi|^teletoon|^tiji$|nickelodeon|^nick|disney (channel|junior)|cartoon|^boing"),
     ("bein", r"bein"),
     ("sport", r"eurosport|golf ?\+|golf plus|infosport|equipe|rmc sport|ligue 1|dazn|automoto|equidia|sport|canal\+ (foot|live|premier|formula|moto)"),
     ("canal", r"^canal ?\+|^canal plus"),
     ("cine", r"^cine ?\+|^ocs|paramount|warner ?tv|^tcm"),
-    ("info", r"^cnews$|^france ?24$|public senat|^lcp|^bfm ?tv$|^tv5 ?monde info$"),
+    ("info", r"^cnews$|^france ?24$|^france ?info|public senat|^lcp|^bfm|^lci$|^euronews|^i24|^tv5 ?monde info$"),
     ("tnt", r"^(tf1|france ?[2345]|m6|w9|tmc|tfx|6ter|cstar|t18|novo ?19|tf1 series.films|rmc (story|life)|tv5 ?monde|melody( tv)?|insomnia)$"),
+    ("series", r"^comedie|^polar ?\+|serie club|^syfy|13eme rue|^tv breizh|^teva|paris premiere|^rtl ?9|^ab ?1|^e!|^mtv|^mcm|^bet\b|novelas|^warner"),
 ]
-VERSION = 2                  # à augmenter quand les familles changent : le programme est relu
+VERSION = 3                  # à augmenter quand les familles changent : le programme est relu
 THEMES = {
     "foot": r"\bfoot(ball)?\b",
     "rugby": r"\brugby\b|\btop 14\b",
@@ -83,6 +84,40 @@ def unpack(data):
     return io.BytesIO(data)
 
 
+def secure(url):
+    """Les images en http seraient bloquées par le navigateur."""
+    url = str(url or "")
+    return "https://" + url[7:] if url.startswith("http://") else url if url.startswith("https://") else ""
+
+
+def extras(node):
+    """Tout ce que le fichier dit d'un programme en plus du titre et du résumé."""
+    out = {}
+
+    def keep(key, value):
+        if value:
+            out[key] = value
+
+    def icon(tag):
+        found = tag.find("icon") if tag is not None else None
+        return secure(found.get("src")) if found is not None else ""
+
+    keep("img", icon(node))
+    keep("year", (node.findtext("date") or "")[:4])
+    keep("country", node.findtext("country"))
+    keep("age", node.findtext("rating/value"))
+    keep("stars", node.findtext("star-rating/value"))
+    keep("dir", [c.text for c in node.findall("credits/director") if c.text][:3])
+    keep("cast", [c.text for tag in ("actor", "presenter", "guest") for c in node.findall("credits/" + tag) if c.text][:10])
+    for number in node.findall("episode-num"):
+        match = re.match(r"\s*(\d*)[^.]*\.\s*(\d*)", number.text or "")
+        if number.get("system") == "xmltv_ns" and match:      # les numéros partent de zéro
+            season, episode = match.groups()
+            keep("ep", ", ".join(filter(None, [season and f"saison {int(season) + 1}",
+                                                episode and f"épisode {int(episode) + 1}"])))
+    return out
+
+
 def parse(stream, now):
     channels, programs, size = {}, [], [0]
 
@@ -99,7 +134,9 @@ def parse(stream, now):
             name = node.findtext("display-name", "")
             group = group_of(name)
             if group:
-                channels[node.get("id")] = {"name": name, "group": group}
+                logo = node.find("icon")
+                channels[node.get("id")] = {"name": name, "group": group,
+                                            "logo": secure(logo.get("src")) if logo is not None else ""}
             node.clear()
         elif node.tag == "programme":
             cid = node.get("channel")
@@ -111,8 +148,8 @@ def parse(stream, now):
                 if stop > now - 7200:
                     programs.append([
                         int(start), int(stop), cid, node.findtext("title", ""), node.findtext("sub-title", ""),
-                        node.findtext("desc", "")[:400], [c.text or "" for c in node.findall("category")][:4],
-                        node.find("previously-shown") is not None])
+                        node.findtext("desc", "")[:1500], [c.text or "" for c in node.findall("category")][:4],
+                        node.find("previously-shown") is not None, extras(node)])
             node.clear()
     programs.sort(key=lambda p: (p[0], p[2]))
     return channels, programs
@@ -203,13 +240,30 @@ def in_theme(theme, program, channel, text):
 
 
 def card(program, data, liked, now):
-    start, stop, cid, title, sub, desc, categories, replay = program
-    return {"start": start, "stop": stop, "channel": data["channels"][cid]["name"], "title": title,
-            "sub": sub, "desc": desc, "category": ", ".join(categories), "replay": replay,
-            "live": start <= now < stop, "favorite": liked}
+    start, stop, cid, title, sub, desc, categories, replay = program[:8]
+    channel = data["channels"][cid]
+    return {**(program[8] if len(program) > 8 else {}), "start": start, "stop": stop, "channel": channel["name"],
+            "logo": channel.get("logo", ""), "title": title, "sub": sub, "desc": desc, "categories": categories,
+            "category": ", ".join(categories), "replay": replay, "live": start <= now < stop, "favorite": liked}
 
 
-def guide(q, limit=150):
+def is_film(program):
+    return any(re.match(r"(film|telefilm|long[ -]metrage)\b", plain(c)) for c in program[6])
+
+
+def is_series(program):
+    return any(re.match(r"(serie|feuilleton|sitcom)", plain(c)) for c in program[6])
+
+
+def airings(title, limit=12):
+    """Les prochains passages d'un même titre."""
+    data, now, wanted = load(), time.time(), plain(title)
+    hidden = favorites()["hidden"]
+    return [card(p, data, False, now) for p in data.get("programs", [])
+            if p[1] > now and p[2] not in hidden and plain(p[3]) == wanted][:limit]
+
+
+def guide(q, limit=60):
     refresh_later()
     data, fav, now = load(), favorites(), time.time()
     out = {"words": fav["words"], "items": [], "total": 0, "loading": False, "error": data.get("error", ""),
@@ -220,6 +274,8 @@ def guide(q, limit=150):
         out["loading"] = busy.locked() or not data.get("error")
         return out
     theme, search = q.get("theme", "all"), plain(q.get("q", ""))
+    channel = q.get("channel", "")
+    limit = max(1, min(600, int(q.get("limit", limit))))
     wanted = matcher(fav["words"])
     day = None
     if theme not in ("fav", "live") and not search:
@@ -231,18 +287,28 @@ def guide(q, limit=150):
             continue
         if theme == "live" and not start <= now:
             continue
-        if day and time.strftime("%Y-%m-%d", time.localtime(max(start, now))) != day:
+        if channel and cid != channel:
+            continue
+        if day and time.strftime("%Y-%m-%d", time.localtime(start if theme == "tonight" else max(start, now))) != day:
+            continue
+        if theme == "tonight" and not ("20:30" <= time.strftime("%H:%M", time.localtime(start)) <= "23:00"
+                                       and stop - start >= 1500):        # la première partie de soirée
             continue
         text = text_of(p)
         liked = wanted(text)
         if search:
             if search not in text + " " + plain(data["channels"][cid]["name"]):
                 continue
-        elif theme == "fav" and not liked or not in_theme(theme, p, data["channels"][cid], text):
+        elif theme == "fav" and not liked or theme == "films" and not is_film(p) \
+                or theme == "series" and not is_series(p) or not in_theme(theme, p, data["channels"][cid], text):
             continue
         out["total"] += 1
-        if len(out["items"]) < limit:
+        if theme == "tonight" or len(out["items"]) < limit:
             out["items"].append(card(p, data, liked, now))
+    if theme == "tonight":          # les grandes chaînes de l'abonnement d'abord
+        rank = {name: i for i, name in enumerate(("canal", "cine", "tnt", "series", "docs", "bein", "sport"))}
+        order = {v["name"]: rank.get(v["group"], 9) for v in data["channels"].values()}
+        out["items"] = sorted(out["items"], key=lambda c: (order[c["channel"]], c["channel"], c["start"]))[:limit]
     return out
 
 

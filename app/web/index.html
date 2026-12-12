@@ -15,7 +15,7 @@
 <title>PlexNettoyeur</title>
 </head>
 <body>
-<svg class="sprite" aria-hidden="true"><symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></symbol><symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></symbol><symbol id="i-broom" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol><symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></symbol><symbol id="i-library" viewBox="0 0 24 24"><path d="M4 4v16M9 4v16M14 5l5 14.5"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></symbol><symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol><symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M8 5v14M16 5v14M3 12h18"/></symbol><symbol id="i-tv" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M8 21h8M9 3l3 3 3-3"/></symbol></svg>
+<svg class="sprite" aria-hidden="true"><symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></symbol><symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></symbol><symbol id="i-broom" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol><symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></symbol><symbol id="i-library" viewBox="0 0 24 24"><path d="M4 4v16M9 4v16M14 5l5 14.5"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></symbol><symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol><symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M8 5v14M16 5v14M3 12h18"/></symbol><symbol id="i-tv" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M8 21h8M9 3l3 3 3-3"/></symbol><symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z"/></symbol></svg>
 <div id="toast" role="status" hidden></div>
 
 <main id="login" hidden>
@@ -49,11 +49,25 @@
 
 <section id="tv" class="view" hidden>
   <header><h1>TV et sport</h1><button type="button" id="favManage">Favoris</button></header>
-  <div class="search"><svg aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="tvQuery" enterkeyhint="search" placeholder="Équipe, sport, émission" aria-label="Chercher dans le programme"></div>
-  <div class="pills" id="tvTheme"><button type="button" data-v="fav" aria-pressed="false">Mes favoris</button><button type="button" data-v="live" aria-pressed="true">En ce moment</button><button type="button" data-v="replay" aria-pressed="false">Replay</button><button type="button" data-v="all" aria-pressed="false">Tout</button><button type="button" data-v="foot" aria-pressed="false">Foot</button><button type="button" data-v="rugby" aria-pressed="false">Rugby</button><button type="button" data-v="f1" aria-pressed="false">Formule 1</button><button type="button" data-v="moto" aria-pressed="false">Moto</button><button type="button" data-v="tennis" aria-pressed="false">Tennis</button><button type="button" data-v="basket" aria-pressed="false">Basket</button><button type="button" data-v="sport" aria-pressed="false">Tout le sport</button><button type="button" data-v="docs" aria-pressed="false">Documentaires</button><button type="button" data-v="cine" aria-pressed="false">Films</button><button type="button" data-v="jeunesse" aria-pressed="false">Jeunesse</button><button type="button" data-v="info" aria-pressed="false">Infos</button></div>
-  <div class="pills" id="tvDays" hidden></div>
-  <p class="mut" id="tvInfo" role="status"></p>
-  <div id="tvList"></div>
+  <div class="search"><svg aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="tvQuery" enterkeyhint="search" placeholder="Film, série, équipe, réalisateur" aria-label="Chercher à la télé et à la demande"></div>
+  <div class="pills" id="tvTheme"><button type="button" data-v="tonight" aria-pressed="true">Ce soir</button><button type="button" data-v="live" aria-pressed="false">En ce moment</button><button type="button" data-v="films" aria-pressed="false">Films</button><button type="button" data-v="series" aria-pressed="false">Séries</button><button type="button" data-v="replay" aria-pressed="false">Replay</button><button type="button" data-v="fav" aria-pressed="false">Mes favoris</button><button type="button" data-v="foot" aria-pressed="false">Foot</button><button type="button" data-v="rugby" aria-pressed="false">Rugby</button><button type="button" data-v="f1" aria-pressed="false">Formule 1</button><button type="button" data-v="moto" aria-pressed="false">Moto</button><button type="button" data-v="tennis" aria-pressed="false">Tennis</button><button type="button" data-v="basket" aria-pressed="false">Basket</button><button type="button" data-v="sport" aria-pressed="false">Tout le sport</button><button type="button" data-v="docs" aria-pressed="false">Documentaires</button><button type="button" data-v="jeunesse" aria-pressed="false">Jeunesse</button><button type="button" data-v="info" aria-pressed="false">Infos</button><button type="button" data-v="all" aria-pressed="false">Tout</button></div>
+  <div id="tvGuide">
+    <div class="pills" id="tvDays" hidden></div>
+    <div class="sortbar"><select id="tvChannel" aria-label="Chaîne"><option value="">Toutes les chaînes</option></select><span></span></div>
+    <p class="mut" id="tvInfo" role="status"></p>
+    <div id="tvList"></div>
+    <button type="button" class="wide" id="tvMore" hidden>Afficher plus de programmes</button>
+    <div id="tvDemand"></div>
+  </div>
+  <div id="tvReplay" hidden>
+    <div class="pills" id="rpPlatform"></div>
+    <div class="seg" id="rpKind"><button type="button" data-v="movie" aria-pressed="true">Films</button><button type="button" data-v="tv" aria-pressed="false">Séries</button></div>
+    <p class="mut" id="rpInfo" role="status"></p>
+    <div class="grid" id="rpGrid"></div>
+    <button type="button" class="wide" id="rpMore" hidden>Afficher plus</button>
+    <h2>Ouvrir une application</h2>
+    <div class="apps" id="rpApps"></div>
+  </div>
   <p class="fine">Programme : XML TV Fr (xmltvfr.fr), jusqu'à 5 jours. Les horaires et les chaînes peuvent changer.</p>
 </section>
 
@@ -110,7 +124,11 @@
   <header><h1>Découvrir</h1></header>
   <div class="seg" id="whereKind"><button type="button" data-v="foryou" aria-pressed="true">Pour moi</button><button type="button" data-v="soon" aria-pressed="false">À venir</button><button type="button" data-v="seen" aria-pressed="false">Vus</button><button type="button" data-v="all" aria-pressed="false">Chercher</button></div>
   <div id="forYou"><p class="mut" id="fyInfo" role="status"></p><button type="button" class="wide pri" id="fyRandom" hidden>Que regarder ce soir ?</button><div id="fyRows"></div></div>
-  <div id="soon" hidden><p class="mut" id="soonInfo" role="status"></p><div id="soonRows"></div><a class="wideLink" id="ics" href="/api/calendar.ics" download="series.ics" hidden>Ajouter ces dates au calendrier du téléphone</a></div>
+  <div id="soon" hidden>
+    <form id="followForm"><div class="search"><svg aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="followQuery" enterkeyhint="search" placeholder="Ajouter une série que je regarde" aria-label="Ajouter une série à suivre"></div></form>
+    <div id="followResults"></div>
+    <p class="mut" id="soonInfo" role="status"></p><div id="soonRows"></div><a class="wideLink" id="ics" href="/api/calendar.ics" download="series.ics" hidden>Ajouter ces dates au calendrier du téléphone</a>
+    <div id="airingNow" hidden><h2>Nouveaux épisodes sur tes abonnements</h2><p class="mut">Tu en regardes une ? Touche-la puis « Suivre ».</p><div class="rail" id="airingRail"></div></div></div>
   <div id="history" hidden>
     <div class="search"><svg aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="hQuery" placeholder="Titre ou année" aria-label="Chercher dans l'historique"></div>
     <div class="pills" id="hKind"><button type="button" data-v="all" aria-pressed="true">Tout</button><button type="button" data-v="movie" aria-pressed="false">Films</button><button type="button" data-v="tv" aria-pressed="false">Séries</button><button type="button" data-v="other" aria-pressed="false">Autres</button></div>
@@ -118,7 +136,7 @@
     <button type="button" class="wide" id="hMore" hidden>Afficher plus</button>
   </div>
   <div id="whereAll" hidden>
-  <form id="searchForm" class="search"><svg aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="query" enterkeyhint="search" placeholder="Titre ou acteur" aria-label="Chercher un titre"><button class="pri">Chercher</button></form>
+  <form id="searchForm" class="search"><svg aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="query" enterkeyhint="search" placeholder="Titre, réalisateur, acteur" aria-label="Chercher un titre"><button class="pri">Chercher</button></form>
   <div class="filters" id="filters">
     <select id="dType" aria-label="Type"><option value="movie">Films</option><option value="tv">Séries</option></select>
     <select id="dSort" aria-label="Tri"><option value="imdb">Note IMDb</option><option value="date">Date de sortie</option><option value="popular">Popularité</option></select>
@@ -130,6 +148,7 @@
   <label class="sw">Masquer ce que j'ai déjà<input type="checkbox" id="dHide" checked></label>
   <label class="sw">Masquer ce que j'ai vu<input type="checkbox" id="dUnseen" checked></label>
   <p class="mut" id="dInfo"></p>
+  <div id="people"></div>
   <div class="grid" id="results"></div>
   <button class="wide" id="more" hidden>Voir plus</button>
   </div>

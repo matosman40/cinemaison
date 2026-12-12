@@ -19,6 +19,16 @@ Les notes viennent des [jeux de données non commerciaux d'IMDb](https://develop
 téléchargés chaque semaine, pour un usage personnel uniquement. Information courtesy of IMDb
 (https://www.imdb.com). Used with permission.
 
+## Fiches, guide TV et replay
+
+- **Fiche d'un titre** : affiche avec son logo, note, bande-annonce et extraits vidéo, saisons avec image et
+  résumé de chaque épisode, réalisateurs et acteurs (toucher un nom ouvre sa filmographie), images, plateformes
+  avec leurs logos, titres du même genre. Les vidéos viennent de YouTube et ne sont chargées qu'au toucher.
+- **Recherche** : par titre, réalisateur ou acteur, dans Découvrir et dans l'onglet TV.
+- **TV** : programme jusqu'à 5 jours avec images, notes et distribution, soirée, films, séries, choix de la chaîne,
+  autres diffusions. **Replay** liste les films et séries par plateforme (données JustWatch, incomplètes pour
+  les replays gratuits). L'historique Canal+ n'est pas accessible.
+
 ## Programme TV et sport
 
 L'onglet **TV** affiche le programme des chaînes Canal+, Canal+ Sport, beIN SPORTS, Eurosport, Ligue 1+,
@@ -41,7 +51,8 @@ L'application retient ce qui a été vu, même après suppression du fichier.
 **Découvrir > À venir** reprend les séries vues dans Plex ou Trakt : prochain épisode, saisons sorties depuis
 ton dernier visionnage, suites sans date. Chaque fiche donne la sortie dans le pays d'origine et, pour un film,
 la VOD et la date Canal+ au plus tôt (délai légal de 6 mois après la salle, ce n'est pas une annonce).
-**Suivre** ajoute un titre pas encore vu, et un lien ajoute les dates au calendrier du téléphone (fichier .ics).
+En haut, **Ajouter une série que je regarde** suit les séries vues ailleurs que sur Plex (Canal+, Paramount+…) :
+l'historique Canal+ n'est pas accessible, elles s'ajoutent donc à la main. **Suivre** ajoute aussi un titre depuis sa fiche, et un lien ajoute les dates au calendrier du téléphone (fichier .ics).
 L'accueil montre les trois prochaines. Pour les séries, la date française n'est pas publiée à l'avance :
 une notification (ntfy) signale la saison quand elle arrive sur tes abonnements.
 
