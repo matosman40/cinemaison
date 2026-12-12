@@ -1,0 +1,248 @@
+"""Interface web (bibliothèque standard uniquement) et planificateur."""
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlencode, urlsplit
+import urllib.request
+
+import core
+
+# facultatif : impose le mot de passe ; sinon il est créé à la première ouverture
+ENV_PASSWORD = os.environ.get("APP_PASSWORD", "")
+if ENV_PASSWORD == "change-moi":
+    ENV_PASSWORD = ""
+PORT = int(os.environ.get("PORT", "8787"))
+WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
+PUBLIC = {"/icon.png": "image/png", "/manifest.json": "application/manifest+json"}
+# nom propre à l'application : les cookies sont partagés par tous les ports du serveur
+COOKIE = "pn_session"
+login_lock = threading.Lock()      # un seul essai de mot de passe à la fois
+
+
+def hashed(password, salt):
+    return hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt), 200_000).hex()
+
+
+def auth():
+    with core.file_lock:
+        data = core._load("auth.json", {})
+        if "secret" not in data:
+            data["secret"] = secrets.token_hex(32)
+            core._save("auth.json", data)
+        return data
+
+
+def has_password():
+    return bool(ENV_PASSWORD or auth().get("hash"))
+
+
+def check_password(password):
+    if ENV_PASSWORD:
+        return hmac.compare_digest(password.encode(), ENV_PASSWORD.encode())
+    data = auth()
+    return bool(data.get("hash")) and hmac.compare_digest(hashed(password, data["salt"]), data["hash"])
+
+
+def set_password(password):
+    if len(password) < 6:
+        raise ValueError("Mot de passe : 6 caractères minimum.")
+    with core.file_lock:
+        data = auth()
+        data["salt"] = secrets.token_hex(16)
+        data["hash"] = hashed(password, data["salt"])
+        core._save("auth.json", data)
+
+
+def session():
+    data = auth()      # changer de mot de passe déconnecte les autres appareils
+    return hmac.new(data["secret"].encode(), (ENV_PASSWORD or data.get("hash", "")).encode(),
+                    hashlib.sha256).hexdigest()
+
+
+def background(**kwargs):
+    if core.lock.locked():
+        return False
+
+    def job():
+        try:
+            core.run(**kwargs)
+        except Exception as e:
+            print("erreur :", e, flush=True)
+
+    threading.Thread(target=job, daemon=True).start()
+    return True
+
+
+def due(cfg, last, now):
+    return cfg["auto"] and bool(cfg["plex_token"]) and now - last >= max(1, cfg["auto_hours"]) * 3600
+
+
+def scheduler():
+    time.sleep(30)
+    while True:
+        try:
+            cfg = core.config()
+            if due(cfg, core._load("last_auto.json", 0), time.time()):
+                if background(scheduled=True):
+                    core._save("last_auto.json", time.time())
+        except Exception as e:
+            print("planificateur :", e, flush=True)
+        time.sleep(30)
+
+
+def state():
+    cfg = core.config()
+    for key in core.SECRETS:
+        cfg[key] = "********" if cfg[key] else ""
+    return {"config": cfg, "scan": core.last_scan(), "protected": core.protected(),
+            "log": core.logs()[-100:], "busy": core.lock.locked()}
+
+
+class Handler(BaseHTTPRequestHandler):
+    def reply(self, code, body, kind="application/json", extra=(), cache="no-store"):
+        data = body if isinstance(body, bytes) else json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", kind + "; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", cache)
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        for name, value in extra:
+            self.send_header(name, value)
+        self.end_headers()
+        self.wfile.write(data)
+
+    def authorized(self):
+        # analyse manuelle : SimpleCookie abandonne sur les cookies mal formés d'autres applications
+        cookies = dict(c.strip().partition("=")[::2] for c in self.headers.get("Cookie", "").split(";"))
+        value = cookies.get(COOKIE, "")
+        return bool(value) and has_password() and hmac.compare_digest(value.encode(), session().encode())
+
+    def login(self):
+        cookie = f"{COOKIE}={session()}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict"
+        self.reply(200, {"ok": True}, extra=[("Set-Cookie", cookie)])
+
+    def file(self, name, kind):
+        with open(os.path.join(WEB, name), "rb") as f:
+            self.reply(200, f.read(), kind)
+
+    def image(self, path, width, height):
+        # uniquement des images de la médiathèque Plex, jamais une adresse libre
+        if ".." in path or not re.fullmatch(r"/library/(metadata|people)/[\w./-]+", path):
+            return self.reply(404, {"error": "image refusée"})
+        cfg = core.config()
+        query = urlencode({"width": width, "height": height, "minSize": 1, "url": path})
+        req = urllib.request.Request(f"{cfg['plex_url']}/photo/:/transcode?{query}",
+                                     headers={"X-Plex-Token": cfg["plex_token"]})
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            self.reply(200, resp.read(), "image/jpeg", cache="private, max-age=86400")
+
+    def do_GET(self):
+        try:
+            url = urlsplit(self.path)
+            if url.path in PUBLIC:
+                return self.file(url.path[1:], PUBLIC[url.path])
+            if url.path == "/":
+                return self.file("index.html", "text/html")
+            if url.path == "/api/session":
+                return self.reply(200, {"setup": not has_password()})
+            if not self.authorized():
+                return self.reply(401, {"error": "mot de passe requis"})
+            q = {k: v[0] for k, v in parse_qs(url.query).items()}
+            if url.path == "/api/image":
+                size = lambda name, d: min(1280, max(32, int(q.get(name, d))))
+                self.image(q.get("p", ""), size("w", 160), size("h", 240))
+            elif url.path == "/api/details":
+                self.reply(200, core.details(q.get("k", "")))
+            elif url.path == "/api/libraries":
+                self.reply(200, core.libraries())
+            elif url.path == "/api/recycle":
+                self.reply(200, {"path": core.recycle_bin(q.get("app", ""))})
+            elif url.path == "/api/folders":
+                self.reply(200, core.folders(q.get("app", ""), q.get("path", "")))
+            elif self.path == "/api/state":
+                self.reply(200, state())
+            elif self.path == "/api/providers":
+                self.reply(200, core.provider_list(core.config()))
+            elif self.path == "/api/accounts":
+                accounts = core.Plex(core.config()).call("/accounts").get("Account", [])
+                self.reply(200, [{"id": a["id"], "name": a["name"]} for a in accounts if a.get("name")])
+            else:
+                self.reply(404, {"error": "introuvable"})
+        except Exception as e:
+            self.reply(500, {"error": str(e)})
+
+    def do_POST(self):
+        # en-tête impossible à ajouter depuis un autre site (protection CSRF)
+        if self.headers.get("X-Requested-With") != "plexnettoyeur":
+            return self.reply(403, {"error": "requête refusée"})
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+            body = json.loads(self.rfile.read(max(0, min(length, 1_000_000))) or b"{}")
+            if self.path == "/api/setup":
+                with core.file_lock:
+                    if has_password():
+                        return self.reply(403, {"error": "déjà configuré"})
+                    set_password(str(body.get("password", "")))
+                return self.login()
+            if self.path == "/api/login":
+                with login_lock:
+                    if check_password(str(body.get("password", ""))):
+                        return self.login()
+                    time.sleep(2)
+                return self.reply(401, {"error": "mot de passe incorrect"})
+            if not self.authorized():
+                return self.reply(401, {"error": "mot de passe requis"})
+            if self.path == "/api/config":
+                core.save_config(body)
+                core.preselect()       # avant de répondre : la page relit les abonnements cochés
+                if core.config()["plex_token"]:
+                    background()       # la liste suit aussitôt les nouveaux réglages
+                self.reply(200, {"ok": True})
+            elif self.path == "/api/password":
+                if ENV_PASSWORD:
+                    return self.reply(400, {"error": "mot de passe imposé par APP_PASSWORD"})
+                if not check_password(str(body.get("old", ""))):
+                    time.sleep(2)
+                    return self.reply(400, {"error": "ancien mot de passe incorrect"})
+                set_password(str(body.get("new", "")))
+                self.login()
+            elif self.path == "/api/test":
+                self.reply(200, core.check_services())
+            elif self.path == "/api/recycle":
+                self.reply(200, {"path": core.recycle_bin(body["app"], str(body["path"]).strip())})
+            elif self.path == "/api/detect":
+                host = urlsplit("//" + self.headers.get("Host", "")).hostname
+                if ":" in host:
+                    host = f"[{host}]"
+                self.reply(200, {"found": core.detect(host)})
+            elif self.path == "/api/notify-test":
+                ok = core.notify(core.config(), "PlexNettoyeur", "Les notifications fonctionnent.")
+                self.reply(200, {"ok": ok})
+            elif self.path == "/api/scan":
+                self.reply(200, {"started": background()})
+            elif self.path == "/api/delete":
+                self.reply(200, {"started": background(keys=set(body["keys"]))})
+            elif self.path == "/api/protect":
+                core.set_protected(body["key"], body.get("title", ""), body.get("on", True))
+                self.reply(200, {"ok": True})
+            else:
+                self.reply(404, {"error": "introuvable"})
+        except Exception as e:
+            self.reply(500, {"error": str(e)})
+
+    def log_message(self, *args):
+        pass
+
+
+if __name__ == "__main__":
+    threading.Thread(target=scheduler, daemon=True).start()
+    print(f"PlexNettoyeur sur le port {PORT}", flush=True)
+    ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()

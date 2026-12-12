@@ -1,0 +1,295 @@
+"""Test de bout en bout avec de faux serveurs Plex, Radarr, Sonarr et TMDB."""
+import json
+import os
+import sys
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
+
+CALLS = []          # requêtes qui modifient quelque chose
+OLD = int(time.time()) - 30 * 86400
+PLAYING = []        # lectures en cours, tous comptes confondus
+
+
+def media(path):
+    return [{"Part": [{"file": path, "size": 1000}]}]
+
+
+def movie(rk, title, tmdb, **kw):
+    return {"ratingKey": rk, "title": title, "year": 2020, "Guid": [{"id": f"tmdb://{tmdb}"}],
+            "Media": media(f"/m/{title}.mkv"), **kw}
+
+
+MOVIES = [
+    movie(1, "Vu", 101, viewCount=1, lastViewedAt=OLD),
+    movie(2, "SurCanal", 102),
+    movie(3, "NiVuNiStream", 103),
+    movie(4, "Protege", 104, viewCount=1, lastViewedAt=OLD),
+    movie(5, "EnCours", 105, viewOffset=500),
+    movie(6, "VuHier", 106, viewCount=1, lastViewedAt=int(time.time()) - 86400),
+    movie(7, "JDownloader", 107, viewCount=1, lastViewedAt=OLD),
+]
+
+
+def ep(rk, season, num, path, **kw):
+    return {"ratingKey": rk, "grandparentRatingKey": 50, "parentIndex": season, "index": num,
+            "Media": media(path), **kw}
+
+
+EPISODES = [
+    ep(51, 1, 1, "/tv/Season/S01E01.mkv", viewCount=1, lastViewedAt=OLD),
+    ep(52, 1, 2, "/tv/Season/S01E02.mkv"),
+    ep(53, 1, 3, "/tv/Season/S01E03-04.mkv", viewCount=1, lastViewedAt=OLD),   # fichier double
+    ep(54, 1, 4, "/tv/Season/S01E03-04.mkv"),                                  # 2e moitié non vue
+    ep(55, 2, 1, "/tv/Season/S02E01.mkv"),                                     # saison 2 sur Canal+
+]
+
+
+class Fake(BaseHTTPRequestHandler):
+    def send(self, body):
+        data = json.dumps(body).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        u = urlsplit(self.path)
+        q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        p = u.path
+        mc = lambda **kw: self.send({"MediaContainer": kw})
+        if p == "/library/sections":
+            return mc(Directory=[{"key": "1", "type": "movie"}, {"key": "2", "type": "show"}])
+        if p == "/library/sections/1/label":
+            return mc(Directory=[{"key": "9", "title": "Garder"}])
+        if p.endswith("/label"):
+            return mc(Directory=[])
+        if p == "/library/sections/1/all":
+            items = [MOVIES[3]] if q.get("label") else MOVIES
+            return mc(Metadata=items, totalSize=len(items))
+        if p == "/library/sections/2/all":
+            items = EPISODES if q["type"] == "4" else [
+                {"ratingKey": 50, "title": "Serie", "Guid": [{"id": "tvdb://900"}, {"id": "tmdb://200"}]}]
+            return mc(Metadata=items, totalSize=len(items))
+        if p == "/status/sessions/history/all":
+            seen = {"1": [1, 2], "2": [1]}[q["accountID"]]
+            items = [{"ratingKey": str(k), "viewedAt": OLD} for k in seen]
+            return mc(Metadata=items, totalSize=len(items))
+        if p.endswith("/system/status"):
+            return self.send({})
+        if p == "/status/sessions":
+            return mc(Metadata=[{"ratingKey": k} for k in PLAYING])
+        if p == "/library/metadata/1":
+            return mc(Metadata=[{"ratingKey": 1, "title": "Vu", "summary": "Un resume.", "Role": [{"tag": "Actrice", "role": "Elle"}]}])
+        if p == "/radarr/api/v3/config/mediamanagement":
+            return self.send({"id": 1, "recycleBin": "", "autre": True})
+        if p == "/accounts":
+            return mc(Account=[{"id": 0, "name": ""}, {"id": 1, "name": "Papa"}, {"id": 2, "name": "Maman"}])
+        if p in ("/tmdb/watch/providers/movie", "/tmdb/watch/providers/tv"):
+            return self.send({"results": [{"provider_id": 381, "provider_name": "Canal+"},
+                                          {"provider_id": 531, "provider_name": "Paramount Plus"},
+                                          {"provider_id": 8, "provider_name": "Netflix"},
+                                          {"provider_id": 337, "provider_name": "Disney Plus"}]})
+        if p.startswith("/tmdb/"):
+            on = p in ("/tmdb/movie/102/watch/providers", "/tmdb/tv/200/season/2/watch/providers")
+            return self.send({"results": {"FR": {"flatrate": [
+                {"provider_id": 381, "provider_name": "Canal+"}] if on else []}}})
+        if p == "/radarr/api/v3/tag":
+            return self.send([])
+        if p == "/radarr/api/v3/movie":
+            return self.send([{"id": i, "tmdbId": 100 + i, "tags": [],
+                               "movieFile": {"id": 700 + i, "size": 5000,
+                                             "relativePath": MOVIES[i - 1]["title"] + ".mkv"}} for i in range(1, 7)])
+        if p == "/sonarr/api/v3/tag":
+            return self.send([])
+        if p == "/sonarr/api/v3/series":
+            return self.send([{"id": 9, "tvdbId": 900, "tags": []}])
+        if p == "/sonarr/api/v3/episodefile":
+            return self.send([{"id": i, "relativePath": f"Season/{n}.mkv", "size": 10}
+                              for i, n in ((801, "S01E01"), (802, "S01E02"), (803, "S01E03-04"), (805, "S02E01"))])
+        if p == "/sonarr/api/v3/episode":
+            return self.send([{"id": i, "episodeFileId": f} for i, f in
+                              ((1, 801), (2, 802), (3, 803), (4, 803), (5, 805))])
+        self.send_error(404)
+
+    def change(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        body = json.loads(self.rfile.read(length)) if length else None
+        CALLS.append((self.command, urlsplit(self.path).path, body))
+        self.send({})
+
+    do_PUT = do_DELETE = change
+
+    def log_message(self, *a):
+        pass
+
+
+def main():
+    fake = ThreadingHTTPServer(("127.0.0.1", 0), Fake)
+    threading.Thread(target=fake.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{fake.server_port}"
+    os.environ.update(DATA_DIR=tempfile.mkdtemp(), TMDB_URL=base + "/tmdb")
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app"))
+    import core
+
+    core.save_config({"plex_url": base, "plex_token": "t", "radarr_url": base + "/radarr", "radarr_key": "k",
+                      "sonarr_url": base + "/sonarr", "sonarr_key": "k", "tmdb_key": "x", "providers": [381]})
+    assert [(p["name"], p["brand"]) for p in core.provider_list(core.config())] == [
+        ("Canal+", "Canal+"), ("Disney Plus", "Disney+"), ("Netflix", "Netflix"), ("Paramount Plus", "Paramount+")]
+    # seuls les abonnements de départ sont pré-cochés, une seule fois
+    core.save_config({"providers": [], "providers_init": False})
+    core.preselect()
+    assert core.config()["providers"] == [381, 531], core.config()["providers"]
+    core.save_config({"providers": []})
+    core.preselect()
+    assert core.config()["providers"] == [], "un choix vide doit être respecté"
+    core.save_config({"providers": [381]})
+    titles = lambda: {i["title"] for i in core.last_scan()["items"]}
+
+    core.run()
+    assert titles() == {"Vu (2020)", "SurCanal (2020)", "Serie S01E01", "Serie S02E01"}, titles()
+    core.run(keys={i["key"] for i in core.last_scan()["items"]})
+    assert not CALLS, "la simulation ne doit rien modifier"
+
+    core.save_config({"live": True})
+    core.run(scheduled=True)
+    assert not CALLS, "le délai d'attente doit bloquer la suppression automatique"
+
+    core.save_config({"grace_days": 0, "max_delete": 1})
+    core.run(scheduled=True)
+    assert sum(c[0] == "DELETE" for c in CALLS) == 1, "plafond"
+
+    CALLS.clear()
+    core.save_config({"max_delete": 30, "delete_unmanaged": True})
+    core.set_protected("movie:2", "SurCanal", True)
+    core.run(scheduled=True)
+    deleted = sorted(c[1] for c in CALLS if c[0] == "DELETE")
+    assert deleted == ["/library/metadata/7", "/radarr/api/v3/moviefile/701",
+                       "/sonarr/api/v3/episodefile/801", "/sonarr/api/v3/episodefile/805"], deleted
+    first = CALLS[0]
+    assert first[0] == "PUT" and first[2]["monitored"] is False, "désactiver le suivi avant de supprimer"
+
+    # activer ou non une plateforme change la liste
+    core.save_config({"live": False, "providers": []})
+    core.run()
+    assert "SurCanal (2020)" not in titles(), titles()
+    core.save_config({"providers": [381]})
+
+    # fiche détaillée
+    core.save_config({"live": False})
+    core.set_protected("movie:2", "SurCanal", False)
+    core.run()
+    d = core.details("movie:1")
+    assert d["summary"] == "Un resume." and d["cast"][0]["name"] == "Actrice", d
+
+    # rien de ce qui est en cours de lecture, dans un dossier protégé ou une bibliothèque ignorée
+    PLAYING.append(1)
+    core.run()
+    assert "Vu (2020)" not in titles()
+    PLAYING.clear()
+    core.save_config({"excluded_paths": "/tv/Season\n"})
+    core.run()
+    assert not any(t.startswith("Serie") for t in titles()) and "Vu (2020)" in titles(), titles()
+    core.save_config({"excluded_paths": "", "skip_libraries": [1]})
+    core.run()
+    assert titles() and all(t.startswith("Serie") for t in titles()), titles()
+    core.save_config({"skip_libraries": []})
+
+    # mêmes noms de fichiers d'une saison à l'autre
+    a, b = {"relativePath": "Season 1/01.mkv"}, {"relativePath": "Season 2/01.mkv"}
+    assert core.same_file("/data/Serie/Season 2/01.mkv", b) and not core.same_file("/data/Serie/Season 2/01.mkv", a)
+
+    # copie différente de celle de Radarr : on ne touche pas au fichier Radarr
+    MOVIES[0]["Media"] = media("/enfants/copie.mkv")
+    core.save_config({"delete_unmanaged": False})
+    core.run()
+    assert "Vu (2020)" not in titles(), titles()
+    MOVIES[0]["Media"] = media("/m/Vu.mkv")
+
+    # garder une série entière
+    core.set_protected("show:50", "Serie", True)
+    core.run()
+    assert not any(t.startswith("Serie") for t in titles()), titles()
+    core.set_protected("show:50", "Serie", False)
+
+    # corbeille : les autres réglages Radarr sont conservés
+    CALLS.clear()
+    core.recycle_bin("radarr", "/corbeille")
+    assert CALLS == [("PUT", "/radarr/api/v3/config/mediamanagement/1",
+                      {"id": 1, "recycleBin": "/corbeille", "autre": True})], CALLS
+    CALLS.clear()
+
+    # deux comptes : seul le film 1 a été vu par les deux
+    core.save_config({"accounts": [1, 2], "rule_streaming": False, "live": False})
+    core.run()
+    assert titles() == {"Vu (2020)"}, titles()
+
+    # une panne Radarr doit tout arrêter
+    CALLS.clear()
+    core.save_config({"live": True, "radarr_url": "http://127.0.0.1:1"})
+    try:
+        core.run(scheduled=True)
+        raise AssertionError("aurait dû échouer")
+    except RuntimeError:
+        pass
+    assert not CALLS
+    # une notification par nouveauté, même après une analyse manuelle
+    core._save("notified.json", [])
+    sent = []
+    core.notify = lambda cfg, title, message: sent.append(title)
+    core.save_config({"radarr_url": base + "/radarr", "live": False})
+    core.run()
+    core.run(scheduled=True)
+    core.run(scheduled=True)
+    assert len(sent) == 1, sent
+
+    # détection automatique des clés dans les dossiers d'applications
+    core.APPS_DIR = tempfile.mkdtemp()
+    os.makedirs(core.APPS_DIR + "/radarr/config")
+    with open(core.APPS_DIR + "/radarr/config/config.xml", "w") as f:
+        f.write(f"<Config><Port>{fake.server_port}</Port><ApiKey>abc</ApiKey>"
+                "<UrlBase>radarr</UrlBase></Config>")
+    core.save_config({"radarr_key": "", "radarr_url": ""})
+    assert core.detect("127.0.0.1") == ["Radarr"]
+    assert core.config()["radarr_url"] == base + "/radarr"
+
+    # connexion par mot de passe
+    os.environ.pop("APP_PASSWORD", None)
+    import server
+    web = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+    threading.Thread(target=web.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{web.server_port}"
+    head = {"X-Requested-With": "plexnettoyeur", "Content-Type": "application/json"}
+
+    def status(path, body=None, headers=head):
+        req = urllib.request.Request(url + path, body and json.dumps(body).encode(), headers)
+        try:
+            with urllib.request.urlopen(req) as r:
+                return r.status, r.headers
+        except urllib.error.HTTPError as e:
+            return e.code, e.headers
+
+    assert status("/api/state")[0] == 401
+    assert status("/api/setup", {"password": "123"})[0] == 500, "mot de passe trop court"
+    assert status("/api/setup", {"password": "secret"})[0] == 200
+    assert status("/api/setup", {"password": "pirate"})[0] == 403, "un seul assistant"
+    assert status("/api/login", {"password": "faux"})[0] == 401
+    cookie = status("/api/login", {"password": "secret"})[1]["Set-Cookie"].split(";")[0]
+    mixed = 'autre={"a":1}; ' + cookie        # cookie d'une autre application du même serveur
+    assert status("/api/state", headers={"Cookie": mixed})[0] == 200
+    assert status("/api/state", headers={"Cookie": cookie})[0] == 200
+    assert status("/api/delete", {"keys": []}, {"Cookie": cookie})[0] == 403, "CSRF"
+    auth = {**head, "Cookie": cookie}
+    for bad in ("/etc/passwd", "/library/metadata/../../identity", "http://exemple.fr/x.jpg"):
+        assert status("/api/image?p=" + bad, headers=auth)[0] == 404, bad
+    assert status("/api/password", {"old": "secret", "new": "nouveau1"}, auth)[0] == 200
+    assert status("/api/state", headers=auth)[0] == 401, "l'ancienne session doit expirer"
+    print("Tous les tests passent.")
+
+
+if __name__ == "__main__":
+    main()

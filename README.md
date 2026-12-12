@@ -1,0 +1,64 @@
+# PlexNettoyeur
+
+Application web (Docker) pensée pour le téléphone, qui supprime de ton serveur les films et épisodes :
+
+- **déjà vus** dans Plex ;
+- **inclus dans tes abonnements** (Canal+, Prime Video, Netflix, Disney+, Apple TV+, Paramount+, Max, OCS… à activer un par un), d'après les données
+  JustWatch fournies par TMDB, vérifiées saison par saison pour les séries.
+
+Un titre est candidat s'il remplit **au moins une** des règles cochées.
+
+## Installer sur CasaOS
+
+Le dépôt doit être **public** (il ne contient aucun mot de passe ni clé).
+
+1. Attendre que l'onglet **Actions** du dépôt soit au vert (l'image est alors publiée).
+2. CasaOS > **App Store** > « Plus d'apps » / *Add Source*, coller :
+   `https://github.com/matosman40/plexnettoyeur/archive/refs/heads/main.zip`
+3. Installer **PlexNettoyeur**, puis l'ouvrir : on choisit le mot de passe à la première ouverture.
+
+Autre méthode : **Installer une application personnalisée > Importer** et coller `docker-compose.yml`.
+
+Si le téléchargement de l'image est refusé : sur GitHub, page du package `plexnettoyeur` >
+*Package settings* > visibilité **Public**.
+
+## Tout se règle dans l'application
+
+| Réglage | Détail |
+|---|---|
+| Connexions | Plex, Radarr, Sonarr détectés automatiquement ; bouton de test |
+| Clé TMDB | à saisir une fois (compte gratuit, themoviedb.org > Paramètres > API) |
+| Dossiers | bibliothèques à nettoyer, dossiers intouchables, corbeilles Radarr et Sonarr |
+| Règles | plateformes, comptes qui doivent avoir vu, délais, plafond |
+| Automatisation | analyse périodique, suppression réelle, notifications ntfy |
+
+Si la détection échoue : token Plex via Plex Web > un média > ⋯ > Obtenir les infos > Afficher le XML
+(`X-Plex-Token` dans l'adresse) ; clés Radarr et Sonarr dans Settings > General. Utiliser l'IP du serveur.
+
+## Mise en route prudente
+
+1. Régler les **corbeilles** (Réglages > Dossiers et bibliothèques). Le dossier doit être visible de
+   Radarr et Sonarr. Une suppression devient récupérable.
+2. Laisser le **mode simulation**, analyser, vérifier la liste.
+3. Protéger ce qu'il faut garder : *Garder*, *Garder toute la série*, label Plex ou tag `garder`.
+4. Activer la **suppression réelle**. La suppression automatique n'agit qu'après le délai d'attente
+   (7 jours par défaut).
+
+## Sécurité
+
+- Ouvrir l'application et créer le mot de passe **dès l'installation**.
+- Ne pas exposer le port 8787 sur internet : passer par un VPN (Tailscale, WireGuard).
+- La ligne `/DATA/AppData:/apps:ro` donne au conteneur un accès en lecture aux réglages de toutes tes
+  applications. La retirer si tu préfères saisir les clés à la main.
+- Mot de passe oublié : supprimer `/DATA/AppData/plexnettoyeur/auth.json` et redémarrer.
+
+## Limites
+
+- Les catalogues des plateformes changent ; les replays et le direct ne comptent pas.
+- **Vu** : par défaut seul ton compte Plex compte. En famille, activer les comptes qui doivent tous avoir
+  vu (historique de lecture : un titre marqué « vu » à la main n'y figure pas).
+- Les lectures en cours ne sont jamais supprimées. Les spéciaux ne sont pas comparés aux plateformes.
+- **JDownloader** : les fichiers inconnus de Radarr/Sonarr ne sont supprimés que si l'option est activée
+  et si Plex autorise la suppression. La corbeille Radarr/Sonarr ne les couvre pas.
+
+Sur le téléphone : ouvrir l'adresse puis « Ajouter à l'écran d'accueil ».

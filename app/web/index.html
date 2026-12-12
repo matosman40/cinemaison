@@ -1,0 +1,488 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0f1115">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="/manifest.json">
+<link rel="apple-touch-icon" href="/icon.png">
+<title>PlexNettoyeur</title>
+<style>
+:root{color-scheme:dark;--bg:#0f1115;--card:#191c23;--fg:#eef0f5;--mut:#98a0b0;--line:#2a2f3a;--acc:#e5a00d;--bad:#e5484d;--ok:#3fb68b}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;font:16px/1.4 system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--fg)}
+[hidden]{display:none!important}
+main{max-width:640px;margin:auto;padding:calc(env(safe-area-inset-top) + 14px) 14px calc(env(safe-area-inset-bottom) + 160px)}
+header{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+h1{font-size:20px;margin:0}
+.pill{font-size:12px;font-weight:700;padding:5px 10px;border-radius:99px;border:1px solid var(--ok);color:var(--ok)}
+.pill.live{border-color:var(--bad);color:var(--bad)}
+.card{background:var(--card);border-radius:16px;padding:16px;margin-bottom:12px}
+.hero b{display:block;font-size:38px;line-height:1.1;color:var(--acc)}
+.mut{color:var(--mut);font-size:13px}
+button{font:inherit;font-weight:600;min-height:46px;padding:0 16px;border-radius:12px;border:0;background:var(--line);color:var(--fg)}
+button.pri{background:var(--acc);color:#161100}
+button.bad{background:var(--bad);color:#fff}
+button:disabled{opacity:.45}
+.wide{width:100%;margin-top:12px}
+.chips{display:flex;gap:8px;overflow-x:auto;margin-bottom:12px}
+.chips button{min-height:38px;border-radius:99px;white-space:nowrap;font-size:14px}
+.chips button.on{background:var(--fg);color:var(--bg)}
+.item{display:flex;gap:12px;background:var(--card);border-radius:16px;padding:10px;margin-bottom:8px;border:2px solid transparent;cursor:pointer}
+.item.sel{border-color:var(--acc)}
+.poster{width:64px;height:96px;border-radius:8px;background:var(--line);flex:none;overflow:hidden;display:flex;align-items:center;justify-content:center;font-size:26px;color:var(--mut)}
+.poster img{width:100%;height:100%;object-fit:cover}
+.info{flex:1;min-width:0;overflow-wrap:anywhere}
+.tag{display:inline-block;font-size:12px;border-radius:6px;padding:2px 7px;margin:4px 4px 0 0;background:var(--line)}
+.info button{min-height:34px;font-size:13px;margin-top:8px;display:block}
+.actions{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom) + 64px);display:flex;gap:8px;padding:10px 14px;max-width:640px;margin:auto}
+.actions button{box-shadow:0 4px 18px #000a;white-space:nowrap}
+#del{flex:1}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;background:none;border-radius:0;min-height:64px;font-size:12px;color:var(--mut);padding:0}
+nav button span{display:block;font-size:20px}
+nav button.on{color:var(--acc)}
+input,select{font:inherit;font-size:16px;width:100%;min-height:46px;padding:0 12px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}
+label.f{display:block;margin:12px 0 4px;color:var(--mut);font-size:13px}
+.sw{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:48px}
+.sw input{appearance:none;width:52px;min-height:30px;height:30px;border-radius:99px;background:var(--line);border:0;padding:3px;flex:none}
+.sw input::after{content:"";display:block;width:24px;height:24px;border-radius:50%;background:#fff;transition:margin .15s}
+.sw input:checked{background:var(--acc)}
+.sw input:checked::after{margin-left:22px}
+details summary{font-weight:700;min-height:32px;cursor:pointer}
+.list{max-height:280px;overflow:auto}
+pre{white-space:pre-wrap;font-size:12px;margin:0}
+textarea{font:inherit;width:100%;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}
+.line{display:flex;gap:8px}.line button{flex:none;width:52px}
+.pick{flex:none;align-self:center;width:44px;min-height:44px;border-radius:50%;padding:0;background:var(--line)}
+.sel .pick{background:var(--acc);color:#161100}
+.sum{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:4px}
+#sheet{position:fixed;inset:0;background:#000b;z-index:5;display:flex;align-items:flex-end}
+#panel{position:relative;background:var(--card);width:100%;max-width:640px;margin:auto auto 0;max-height:92vh;max-height:92dvh;overflow:auto;border-radius:20px 20px 0 0;padding-bottom:calc(env(safe-area-inset-bottom) + 20px);overscroll-behavior:contain}
+#close{position:sticky;top:10px;float:right;margin:10px 10px -56px 0;width:46px;padding:0;border-radius:50%;background:#000a;color:#fff;z-index:2}
+#sheetBody{padding:0 16px;overflow-wrap:anywhere}
+.art{display:block;width:calc(100% + 32px);margin:0 -16px 12px;aspect-ratio:16/9;object-fit:cover;background:var(--line)}
+.cast{display:flex;gap:10px;overflow-x:auto;padding-bottom:6px}
+.actor{flex:none;width:84px;text-align:center;font-size:12px}
+.face{width:72px;height:72px;border-radius:50%;background:var(--line);margin:0 auto 4px;object-fit:cover;display:block}
+#toast{position:fixed;left:14px;right:14px;top:calc(env(safe-area-inset-top) + 10px);background:var(--fg);color:var(--bg);padding:12px 14px;border-radius:12px;z-index:9;font-weight:600}
+</style>
+</head>
+<body>
+<div id="toast" hidden></div>
+
+<main id="login" hidden>
+  <form class="card" id="loginForm">
+    <h1>PlexNettoyeur</h1>
+    <p class="mut" id="setupHint" hidden>Première ouverture : choisis ton mot de passe (6 caractères minimum).</p>
+    <label class="f">Mot de passe</label><input type="password" id="pw" autocomplete="current-password" minlength="6" required>
+    <button class="pri wide" id="loginBtn">Se connecter</button>
+  </form>
+</main>
+
+<main id="app" hidden>
+<header><h1>PlexNettoyeur</h1><span id="mode" class="pill"></span></header>
+
+<section id="clean">
+  <div class="card hero"><b id="total">0 Go</b><span id="summary"></span><div class="mut" id="next"></div>
+    <button class="wide" id="scan">Analyser maintenant</button></div>
+  <div class="card" id="setup" hidden>Plex n'est pas encore relié.<button class="pri wide" id="goSettings">Configurer</button></div>
+  <div class="chips" id="chips">
+    <button class="on" data-f="all">Tout</button><button data-f="vu">Vus</button><button data-f="abo">Abonnements</button>
+    <button data-f="film">Films</button><button data-f="série">Séries</button>
+    <span id="platformChips" style="display:contents"></span>
+  </div>
+  <div id="items"></div>
+  <details class="card mut" id="notesBox" hidden><summary id="notesTitle"></summary><div id="notes"></div></details>
+  <p class="mut">Touche un titre pour sa fiche, le rond pour le sélectionner.</p>
+  <p class="mut">Disponibilité des plateformes : données JustWatch, via TMDB.</p>
+  <div class="actions" id="actions" hidden><button id="all">Tout cocher</button><button class="bad" id="del">Supprimer</button></div>
+</section>
+
+<section id="settings" hidden>
+<form id="form" autocomplete="off">
+  <div class="card">
+    <label class="sw">Analyser automatiquement<input type="checkbox" name="auto"></label>
+    <label class="f">Fréquence</label>
+    <select name="auto_hours"><option value="1">Toutes les heures</option><option value="6">Toutes les 6 heures</option><option value="12">Toutes les 12 heures</option><option value="24">Une fois par jour</option></select>
+    <label class="f">Attente avant suppression automatique (jours)</label><input type="number" inputmode="numeric" min="0" name="grace_days">
+    <label class="sw">Suppression réelle<input type="checkbox" name="live"></label>
+    <div class="mut">Désactivé : simulation, aucun fichier n'est touché.</div>
+  </div>
+  <div class="card">
+    <b>Mes abonnements</b>
+    <div class="mut">Un titre inclus dans une plateforme activée peut être supprimé du serveur.</div>
+    <div id="brands"></div>
+    <details><summary>Autres plateformes</summary>
+      <input id="filter" placeholder="Filtrer : TF1, Arte…"><div class="list" id="providers"></div></details>
+  </div>
+  <details class="card"><summary>Notifications sur le téléphone</summary>
+    <p class="mut">Installe l'application gratuite ntfy, abonne-toi à un sujet, puis colle son adresse ici. Choisis un nom long et secret : toute personne qui le connaît peut lire les messages.</p>
+    <input type="url" name="ntfy_url" placeholder="https://ntfy.sh/nettoyeur-x8k2p9">
+    <button type="button" class="wide" id="ntfyNew">Proposer une adresse secrète</button>
+    <button type="button" class="wide" id="ntfyTest">Enregistrer et tester</button>
+  </details>
+  <details class="card"><summary>Règles</summary>
+    <label class="sw">Supprimer ce qui a été vu<input type="checkbox" name="rule_watched"></label>
+    <label class="sw">Supprimer ce qui est dans mes abonnements<input type="checkbox" name="rule_streaming"></label>
+    <label class="f">Jours après visionnage</label><input type="number" inputmode="numeric" min="0" name="watched_days">
+    <label class="f">Suppressions maximum par passage</label><input type="number" inputmode="numeric" min="0" name="max_delete">
+    <label class="f">Label ou tag qui protège</label><input name="protect_label">
+    <label class="sw">Aussi les fichiers hors Radarr/Sonarr (JDownloader)<input type="checkbox" name="delete_unmanaged"></label>
+  </details>
+  <details class="card"><summary>Dossiers et bibliothèques</summary>
+    <p class="mut">Bibliothèques Plex à nettoyer :</p><div id="libraries"></div>
+    <label class="f">Dossiers à ne jamais toucher (un par ligne)</label>
+    <textarea name="excluded_paths" rows="3" placeholder="/data/Films/Enfants"></textarea>
+    <label class="f">Corbeille Radarr (suppression récupérable)</label>
+    <div class="line"><input id="bin-radarr" placeholder="/data/corbeille"><button type="button" data-browse="radarr">📁</button></div>
+    <label class="f">Corbeille Sonarr</label>
+    <div class="line"><input id="bin-sonarr" placeholder="/data/corbeille"><button type="button" data-browse="sonarr">📁</button></div>
+    <label class="f">Dossier des applications (détection automatique)</label><input name="apps_dir" placeholder="/apps">
+  </details>
+  <details class="card"><summary>Qui doit avoir vu ?</summary>
+    <p class="mut">Tous les comptes activés doivent avoir vu le titre. Aucun : ton compte seul.</p><div class="list" id="accounts"></div></details>
+  <details class="card" id="conn"><summary>Connexions</summary>
+    <button type="button" class="wide" id="detect">Détecter automatiquement</button>
+    <button type="button" class="wide" id="test">Enregistrer et tester</button><div id="status"></div>
+    <label class="f">URL Plex</label><input type="url" name="plex_url" placeholder="http://192.168.1.10:32400">
+    <label class="f">Token Plex</label><input type="password" name="plex_token">
+    <label class="f">URL Radarr</label><input type="url" name="radarr_url" placeholder="http://192.168.1.10:7878">
+    <label class="f">Clé API Radarr</label><input type="password" name="radarr_key">
+    <label class="f">URL Sonarr</label><input type="url" name="sonarr_url" placeholder="http://192.168.1.10:8989">
+    <label class="f">Clé API Sonarr</label><input type="password" name="sonarr_key">
+    <label class="f">Clé API TMDB (à saisir une fois)</label><input type="password" name="tmdb_key">
+    <label class="f">Pays</label><input name="region">
+  </details>
+  <details class="card"><summary>Mot de passe</summary>
+    <label class="f">Actuel</label><input type="password" id="oldPw" autocomplete="current-password">
+    <label class="f">Nouveau</label><input type="password" id="newPw" autocomplete="new-password">
+    <button type="button" class="wide" id="changePw">Changer le mot de passe</button>
+  </details>
+  <button class="pri wide">Enregistrer</button>
+</form>
+</section>
+
+<section id="kept" hidden><div id="keptList"></div></section>
+<section id="journal" hidden><div class="card"><pre id="log"></pre></div></section>
+</main>
+
+<div id="sheet" hidden><div id="panel"><button id="close" aria-label="Fermer">✕</button><div id="sheetBody"></div></div></div>
+
+<nav id="nav" hidden>
+  <button data-tab="clean" class="on"><span>🧹</span>Nettoyer</button>
+  <button data-tab="kept"><span>🔒</span>Protégés</button>
+  <button data-tab="journal"><span>📋</span>Journal</button>
+  <button data-tab="settings"><span>⚙️</span>Réglages</button>
+</nav>
+
+<script>
+const $ = s => document.querySelector(s);
+let S, selected = new Set(), filter = "all", tab = "clean", detected = false, last = "";
+
+function toast(text) {
+  $("#toast").textContent = text; $("#toast").hidden = false;
+  clearTimeout(toast.t); toast.t = setTimeout(() => $("#toast").hidden = true, 3500);
+}
+function show(logged) { $("#login").hidden = logged; $("#app").hidden = $("#nav").hidden = !logged; }
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : {method: "POST",
+    headers: {"X-Requested-With": "plexnettoyeur"}, body: JSON.stringify(body)});
+  const d = await r.json();
+  if (r.status === 401) show(false);
+  if (!r.ok) throw new Error(d.error || r.status);
+  return d;
+}
+// textContent partout : les titres ne sont jamais interprétés comme du HTML
+function el(tag, props = {}, ...kids) {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...kids);
+  return e;
+}
+const gb = n => (n / 1e9).toFixed(1).replace(".", ",") + " Go";
+const platforms = i => i.reasons.filter(r => r.startsWith("Disponible : ")).flatMap(r => r.slice(13).split(", "));
+const matches = i => filter === "all" || i.kind === filter || platforms(i).includes(filter.slice(2)) && filter.startsWith("p:") ||
+  i.reasons.some(r => filter === "vu" ? r === "Vu" : filter === "abo" && r.startsWith("Disponible"));
+
+const img = (path, w, h) => !path ? "" : path.startsWith("https://") ? path :
+  `/api/image?w=${w}&h=${h}&p=` + encodeURIComponent(path);
+const facts = i => [i.year, i.minutes ? i.minutes + " min" : "", i.rating ? "★ " + Number(i.rating).toFixed(1) : "",
+  ...(i.genres || [])].filter(Boolean).join(" · ");
+const whenText = i => !S.config.live || !S.config.auto ? "" : i.days_left ? ` · auto dans ${i.days_left} j` : " · au prochain passage";
+
+function card(i) {
+  const icon = i.kind === "film" ? "🎬" : "📺";
+  const poster = el("div", {className: "poster"}, icon);
+  if (i.thumb) {
+    const pic = el("img", {loading: "lazy", alt: "", src: img(i.thumb, 160, 240)});
+    pic.onerror = () => pic.replaceWith(icon);
+    poster.replaceChildren(pic);
+  }
+  const pick = el("button", {className: "pick", textContent: selected.has(i.key) ? "✓" : "", ariaLabel: "Sélectionner " + i.title});
+  pick.onclick = e => { e.stopPropagation(); selected.has(i.key) ? selected.delete(i.key) : selected.add(i.key); render(); };
+  const row = el("div", {className: "item" + (selected.has(i.key) ? " sel" : "")}, poster,
+    el("div", {className: "info"}, el("b", {textContent: i.title}),
+      el("div", {className: "mut", textContent: facts({...i, year: i.kind === "film" ? "" : i.year})}),
+      el("div", {className: "mut sum", textContent: i.summary || ""}),
+      el("div", {className: "mut", textContent: gb(i.size) + whenText(i)}),
+      el("div", {}, ...i.reasons.map(r => el("span", {className: "tag", textContent: r.replace("Disponible : ", "")})))), pick);
+  row.onclick = () => openSheet(i);
+  return row;
+}
+
+function sheet(...nodes) {
+  $("#sheetBody").replaceChildren(...nodes);
+  $("#sheet").hidden = false; document.body.style.overflow = "hidden";
+}
+function closeSheet() { $("#sheet").hidden = true; document.body.style.overflow = ""; }
+async function openSheet(i) {
+  sheet(el("p", {textContent: "Chargement…"}));
+  $("#panel").scrollTop = 0;
+  let d;
+  try { d = await api("/api/details?k=" + encodeURIComponent(i.key)); }
+  catch (e) { return sheet(el("p", {textContent: e.message})); }
+  if ($("#sheet").hidden) return;
+  const text = (t, cls = "") => t ? el("p", {textContent: t, className: cls}) : "";
+  const picture = src => { const p = el("img", {src, alt: "", className: "art"}); p.onerror = () => p.remove(); return p; };
+  const keep = el("button", {className: "wide", textContent: "🔒 Garder ce titre"});
+  keep.onclick = () => { closeSheet(); protect(i.key, i.title, true); };
+  const pick = el("button", {className: "wide pri", textContent: selected.has(i.key) ? "Retirer de la sélection" : "Sélectionner pour suppression"});
+  pick.onclick = () => { selected.has(i.key) ? selected.delete(i.key) : selected.add(i.key); closeSheet(); render(); };
+  const cast = d.cast.map(a => {
+    const face = a.photo ? el("img", {className: "face", loading: "lazy", alt: "", src: img(a.photo, 160, 160)}) : el("div", {className: "face"});
+    if (a.photo) face.onerror = () => face.replaceWith(el("div", {className: "face"}));
+    return el("div", {className: "actor"}, face, el("div", {textContent: a.name}), el("div", {className: "mut", textContent: a.role}));
+  });
+  const art = d.still || d.art || d.poster;
+  const keepShow = el("button", {className: "wide", textContent: "🔒 Garder toute la série"});
+  keepShow.onclick = () => { closeSheet(); protect("show:" + i.show_rk, d.name + " (série entière)", true); };
+  sheet(art ? picture(img(art, 960, 540)) : el("div", {style: "height:64px"}),
+    el("h2", {textContent: d.title}),
+    text([facts({...d, genres: d.genres}), d.certificate, d.studio].filter(Boolean).join(" · "), "mut"),
+    ...d.reasons.map(r => el("span", {className: "tag", textContent: r})),
+    text(d.tagline, "mut"),
+    d.episode ? el("h3", {textContent: d.episode}) : "", text(d.episode_summary),
+    d.episode && d.summary ? el("h3", {textContent: "La série"}) : "",
+    text(d.summary || "Pas de résumé disponible."),
+    text(d.directors.length ? "Réalisation : " + d.directors.join(", ") : "", "mut"),
+    cast.length ? el("h3", {textContent: "Acteurs"}) : "", el("div", {className: "cast"}, ...cast),
+    text(`${gb(d.size)}${whenText(i)}`, "mut"), ...d.files.map(f => text(f, "mut")),
+    pick, keep, i.show_rk ? keepShow : "");
+}
+async function browse(app, path) {
+  const d = await api(`/api/folders?app=${app}&path=` + encodeURIComponent(path));
+  const go = (label, target) => { const b = el("button", {type: "button", className: "wide", textContent: label}); b.onclick = guard(() => browse(app, target)); return b; };
+  const use = el("button", {className: "wide pri", textContent: "Choisir " + (path || "/")});
+  use.onclick = () => { $("#bin-" + app).value = path; closeSheet(); toast("Pense à enregistrer"); };
+  sheet(el("div", {style: "height:64px"}), el("h3", {textContent: "Dossiers vus par " + app}), path ? use : "",
+    d.parent !== undefined && d.parent !== null && path ? go("⬆ Remonter", d.parent) : "",
+    ...d.folders.map(f => go("📁 " + f.name, f.path)));
+}
+
+function render() {
+  const c = S.config, items = S.scan.items, visible = items.filter(matches);
+  const found = [...new Set(items.flatMap(platforms))].sort();
+  if (filter.startsWith("p:") && !found.includes(filter.slice(2))) setFilter("all");
+  $("#platformChips").replaceChildren(...found.map(name => {
+    const b = el("button", {textContent: name, className: filter === "p:" + name ? "on" : ""});
+    b.onclick = () => { setFilter("p:" + name); render(); };
+    return b;
+  }));
+  $("#mode").textContent = c.live ? "RÉEL" : "SIMULATION";
+  $("#mode").className = "pill" + (c.live ? " live" : "");
+  selected = new Set([...selected].filter(k => items.some(i => i.key === k)));
+  $("#total").textContent = gb(items.reduce((a, i) => a + i.size, 0));
+  $("#summary").textContent = S.busy ? "Analyse en cours…" : `récupérables sur ${items.length} titre(s)`;
+  $("#next").textContent = (S.scan.time ? "Dernière analyse : " + S.scan.time : "Aucune analyse pour l'instant")
+    + (c.auto ? ` · auto toutes les ${c.auto_hours} h` : "");
+  $("#scan").disabled = S.busy;
+  $("#setup").hidden = !!c.plex_token;
+  $("#items").replaceChildren(...(visible.length ? visible.map(card) : [el("p", {className: "mut", textContent: "Rien à supprimer."})]));
+  $("#notesBox").hidden = !S.scan.notes.length;
+  $("#notesTitle").textContent = `${S.scan.notes.length} remarque(s)`;
+  $("#notes").replaceChildren(...S.scan.notes.map(n => el("div", {textContent: n})));
+  $("#actions").hidden = !items.length;
+  const size = items.filter(i => selected.has(i.key)).reduce((a, i) => a + i.size, 0);
+  $("#del").disabled = S.busy || !selected.size;
+  $("#del").textContent = selected.size ? `Supprimer ${selected.size} · ${gb(size)}` : "Supprimer";
+  const kept = Object.entries(S.protected);
+  $("#keptList").replaceChildren(...(kept.length ? kept.map(([k, t]) => {
+    const b = el("button", {textContent: "Retirer la protection", className: "wide"});
+    b.onclick = () => protect(k, t, false);
+    return el("div", {className: "card"}, el("b", {textContent: t || k}), b);
+  }) : [el("p", {className: "mut", textContent: "Aucun titre protégé."})]));
+  $("#log").textContent = S.log.slice().reverse().join("\n");
+}
+
+async function refresh() {
+  S = await api("/api/state");
+  show(true);
+  const now = JSON.stringify(S);
+  if (now !== last) { last = now; render(); }
+  $("#setupHint").hidden = true;
+  if (!S.config.plex_token && !detected) { detected = true; detect(false); }
+}
+async function detect(loud) {
+  const d = await api("/api/detect", {});
+  if (d.found.length) { toast("Relié : " + d.found.join(", ")); await refresh(); await fillSettings(); }
+  else if (loud) toast("Rien de nouveau détecté, saisis les champs à la main.");
+}
+async function protect(key, title, on) {
+  await api("/api/protect", {key, title, on});
+  if (on) { S.scan.items = S.scan.items.filter(i => i.key !== key && "show:" + i.show_rk !== key); toast("Protégé : " + title); }
+  else await api("/api/scan", {});
+  last = "";
+  await refresh();
+}
+
+function checklist(box, list, field) {
+  const chosen = new Set(S.config[field]);
+  box.replaceChildren(...list.slice().sort((a, b) => chosen.has(b.id) - chosen.has(a.id)).map(p =>
+    el("label", {className: "sw"}, p.name, el("input", {type: "checkbox", checked: chosen.has(p.id), value: p.id}))));
+}
+async function fillSettings() {
+  for (const input of $("#form").elements) {
+    if (!input.name) continue;
+    if (input.type === "checkbox") input.checked = S.config[input.name];
+    else input.value = S.config[input.name];
+  }
+  if (!S.config.plex_token || !S.config.tmdb_key) $("#conn").open = true;     // sans refermer les résultats du test
+  loadLibraries(); loadBins(); loadPlatforms();
+  const box = $("#accounts");
+  box.replaceChildren(el("div", {className: "mut", textContent: "Chargement…"}));
+  try { checklist(box, await api("/api/accounts"), "accounts"); }
+  catch (e) { box.replaceChildren(el("div", {className: "mut", textContent: "Disponible après la connexion."})); }
+}
+let subs = null;           // identifiants cochés ; null tant que la liste n'est pas chargée
+async function loadPlatforms() {
+  subs = null;
+  $("#providers").replaceChildren();
+  $("#brands").replaceChildren(el("p", {className: "mut", textContent: "Chargement…"}));
+  let list;
+  try { list = await api("/api/providers"); }
+  catch (e) { return $("#brands").replaceChildren(el("p", {className: "mut", textContent: "Saisis la clé TMDB dans Connexions, puis enregistre."})); }
+  subs = new Set(S.config.providers);
+  drawPlatforms(list);
+}
+function drawPlatforms(list) {
+  const toggle = (label, ids) => {
+    const input = el("input", {type: "checkbox", checked: ids.some(id => subs.has(id))});
+    input.onchange = () => { ids.forEach(id => input.checked ? subs.add(id) : subs.delete(id)); drawPlatforms(list); };
+    return el("label", {className: "sw"}, label, input);
+  };
+  const names = ["Canal+", "Prime Video", "Netflix", "Disney+", "Apple TV+", "Paramount+", "Max", "OCS", "Crunchyroll"];
+  $("#brands").replaceChildren(...names.map(n => [n, list.filter(p => p.brand === n).map(p => p.id)])
+    .filter(([, ids]) => ids.length).map(([n, ids]) => toggle(n, ids)));
+  $("#providers").replaceChildren(...list.filter(p => !p.brand).map(p => toggle(p.name, [p.id])));
+  $("#filter").dispatchEvent(new Event("input"));
+}
+async function loadLibraries() {
+  const box = $("#libraries");
+  try {
+    const list = await api("/api/libraries");
+    box.replaceChildren(...list.map(l => el("label", {className: "sw"},
+      el("span", {}, l.name, el("div", {className: "mut", textContent: l.folders.join(", ")})),
+      el("input", {type: "checkbox", value: l.id, checked: !S.config.skip_libraries.includes(l.id)}))));
+  } catch (e) { box.replaceChildren(el("div", {className: "mut", textContent: "Disponible après la connexion."})); }
+}
+async function loadBins() {
+  for (const app of ["radarr", "sonarr"]) {
+    const input = $("#bin-" + app);
+    delete input.dataset.initial; input.value = ""; input.disabled = true;
+    try { input.value = input.dataset.initial = (await api("/api/recycle?app=" + app)).path; input.disabled = false; }
+    catch (e) { input.placeholder = "Disponible après la connexion"; }
+  }
+}
+async function save() {
+  const body = {};
+  for (const input of $("#form").elements)
+    if (input.name) body[input.name] = input.type === "checkbox" ? input.checked : input.value;
+  // liste non chargée : on conserve le choix enregistré
+  const boxes = [...document.querySelectorAll("#accounts input")];
+  if (boxes.length) body.accounts = boxes.filter(b => b.checked).map(b => +b.value);
+  if (subs) body.providers = [...subs];
+  if (body.live && !S.config.live && !confirm("Activer la suppression réelle des fichiers ?")) return false;
+  const libs = [...document.querySelectorAll("#libraries input")];
+  if (libs.length) body.skip_libraries = libs.filter(b => !b.checked).map(b => +b.value);
+  await api("/api/config", body);
+  for (const app of ["radarr", "sonarr"]) {
+    const input = $("#bin-" + app);
+    if (input.dataset.initial !== undefined && input.value !== input.dataset.initial)
+      await api("/api/recycle", {app, path: input.value});
+  }
+  await refresh(); await fillSettings();
+  return true;
+}
+const guard = fn => async e => { e?.preventDefault(); try { await fn(e); } catch (err) { toast(err.message); } };
+
+let firstTime = false;
+$("#loginForm").onsubmit = guard(async () => {
+  await api(firstTime ? "/api/setup" : "/api/login", {password: $("#pw").value});
+  $("#pw").value = ""; firstTime = false; await refresh();
+});
+async function start() {
+  firstTime = (await api("/api/session")).setup;
+  $("#setupHint").hidden = !firstTime;
+  $("#loginBtn").textContent = firstTime ? "Créer le mot de passe" : "Se connecter";
+  if (firstTime) show(false); else await refresh();
+}
+$("#close").onclick = closeSheet;
+$("#sheet").onclick = e => { if (e.target.id === "sheet") closeSheet(); };
+document.querySelectorAll("[data-browse]").forEach(b => b.onclick = guard(() => browse(b.dataset.browse, $("#bin-" + b.dataset.browse).value)));
+$("#test").onclick = guard(async () => {
+  if (!await save()) return;
+  const list = await api("/api/test", {});
+  $("#status").replaceChildren(...list.map(t => el("p", {textContent: `${t.ok ? "✅" : "❌"} ${t.name} : ${t.info}`})));
+});
+$("#changePw").onclick = guard(async () => {
+  await api("/api/password", {old: $("#oldPw").value, new: $("#newPw").value});
+  $("#oldPw").value = $("#newPw").value = ""; toast("Mot de passe changé");
+});
+$("#form").onsubmit = guard(async () => { if (await save()) toast("Enregistré"); });
+$("#detect").onclick = guard(() => detect(true));
+$("#ntfyNew").onclick = () => {
+  const code = [...crypto.getRandomValues(new Uint8Array(10))].map(b => b.toString(36)).join("");
+  $("[name=ntfy_url]").value = "https://ntfy.sh/nettoyeur-" + code;
+};
+$("#ntfyTest").onclick = guard(async () => {
+  if (await save()) toast((await api("/api/notify-test", {})).ok ? "Notification envoyée" : "Échec, vérifie l'adresse");
+});
+$("#filter").oninput = e => {
+  for (const l of $("#providers").children) l.hidden = !l.textContent.toLowerCase().includes(e.target.value.toLowerCase());
+};
+function open_(name) {
+  tab = name;
+  document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x.dataset.tab === name));
+  document.querySelectorAll("section").forEach(s => s.hidden = s.id !== name);
+  scrollTo(0, 0);
+  if (name === "settings") fillSettings();
+}
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => open_(b.dataset.tab));
+$("#goSettings").onclick = () => open_("settings");
+function setFilter(value) {
+  filter = value;
+  selected.clear();          // jamais de sélection invisible
+  document.querySelectorAll("#chips [data-f]").forEach(x => x.classList.toggle("on", x.dataset.f === value));
+}
+document.querySelectorAll("#chips [data-f]").forEach(b => b.onclick = () => { setFilter(b.dataset.f); render(); });
+$("#scan").onclick = guard(async () => { await api("/api/scan", {}); toast("Analyse lancée"); setTimeout(refresh, 500); });
+$("#all").onclick = () => {
+  const keys = S.scan.items.filter(matches).map(i => i.key);
+  selected = keys.every(k => selected.has(k)) ? new Set() : new Set(keys);
+  render();
+};
+$("#del").onclick = guard(async () => {
+  const limit = selected.size > S.config.max_delete ? ` (${S.config.max_delete} au maximum par passage)` : "";
+  if (!confirm(limit + (S.config.live ? `Supprimer définitivement ${selected.size} titre(s) ?` : `Simuler la suppression de ${selected.size} titre(s) ?`))) return;
+  if (!(await api("/api/delete", {keys: [...selected]})).started) return toast("Une analyse est en cours, réessaie dans un instant");
+  toast(S.config.live ? "Suppression lancée" : "Simulation lancée, voir le Journal");
+  selected.clear(); last = ""; setTimeout(refresh, 500);
+});
+start().catch(e => toast(e.message));
+// suit les analyses automatiques sans recharger la page
+setInterval(() => { if (!$("#app").hidden && !document.hidden) refresh().catch(() => {}); }, 4000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh().catch(() => {}); });
+</script>
+</body>
+</html>

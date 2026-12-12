@@ -1,0 +1,35 @@
+name: plexnettoyeur
+services:
+  plexnettoyeur:
+    container_name: plexnettoyeur
+    image: ghcr.io/matosman40/plexnettoyeur:latest
+    restart: unless-stopped
+    ports:
+      - "8787:8787"
+    environment:
+      TZ: Europe/Paris
+    volumes:
+      - /DATA/AppData/plexnettoyeur:/data
+      # détection automatique des clés Plex/Radarr/Sonarr (lecture seule, facultatif)
+      - /DATA/AppData:/apps:ro
+x-casaos:
+  architectures:
+    - amd64
+    - arm64
+  main: plexnettoyeur
+  author: matosman40
+  developer: matosman40
+  category: Media
+  icon: https://raw.githubusercontent.com/matosman40/plexnettoyeur/main/app/web/icon.png
+  index: /
+  port_map: "8787"
+  scheme: http
+  title:
+    en_us: PlexNettoyeur
+    fr_fr: PlexNettoyeur
+  tagline:
+    en_us: Remove watched or already-subscribed movies and shows
+    fr_fr: Supprime les films et séries vus ou inclus dans tes abonnements
+  description:
+    en_us: Web app that cleans a Plex, Radarr and Sonarr library. Starts in simulation mode.
+    fr_fr: Nettoie la médiathèque Plex, Radarr et Sonarr. Démarre en mode simulation. Choisis le mot de passe à la première ouverture.

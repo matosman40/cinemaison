@@ -1,0 +1,741 @@
+"""Moteur : analyse Plex / Radarr / Sonarr / TMDB et suppression."""
+import json
+import os
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from xml.etree import ElementTree
+
+DATA_DIR = os.environ.get("DATA_DIR", "/data")
+TMDB_URL = os.environ.get("TMDB_URL", "https://api.themoviedb.org/3")
+APPS_DIR = os.environ.get("APPS_DIR", "/apps")
+# grandes plateformes proposées en un geste : nom affiché -> noms possibles chez TMDB
+BRANDS = {
+    "Canal+": {"canal+"},
+    "Prime Video": {"amazon prime video", "amazon prime video with ads"},
+    "Netflix": {"netflix", "netflix standard with ads", "netflix basic with ads"},
+    "Disney+": {"disney plus", "disney+"},
+    "Apple TV+": {"apple tv", "apple tv+", "apple tv plus"},
+    "Paramount+": {"paramount+", "paramount plus", "paramount plus premium",
+                   "paramount plus essential", "paramount plus basic with ads"},
+    "Max": {"max", "hbo max"},
+    "OCS": {"ocs"},
+    "Crunchyroll": {"crunchyroll"},
+}
+MY_PLATFORMS = ("Canal+", "Prime Video", "Apple TV+", "Paramount+", "OCS")   # pré-cochées
+SECRETS = ("plex_token", "radarr_key", "sonarr_key", "tmdb_key")
+
+DEFAULTS = {
+    "plex_url": "", "plex_token": "",
+    "radarr_url": "", "radarr_key": "",
+    "sonarr_url": "", "sonarr_key": "",
+    "tmdb_key": "", "region": "FR", "providers": [],
+    "rule_watched": True, "rule_streaming": True,
+    "accounts": [],            # vide = compte propriétaire du token
+    "watched_days": 7,         # délai après visionnage
+    "grace_days": 7,           # délai entre détection et suppression auto
+    "max_delete": 30,          # plafond par exécution
+    "protect_label": "garder",
+    "delete_unmanaged": False,  # fichiers hors Radarr/Sonarr, via Plex
+    "live": False,             # False = simulation
+    "auto": True, "auto_hours": 6,
+    "ntfy_url": "",              # ex. https://ntfy.sh/mon-sujet-secret
+    "providers_init": False,
+    "skip_libraries": [],        # bibliothèques Plex à ne pas toucher
+    "excluded_paths": "",        # un dossier par ligne (chemins vus par Plex)
+    "apps_dir": "",              # vide = APPS_DIR
+}
+
+lock = threading.Lock()      # une seule analyse/suppression à la fois
+file_lock = threading.RLock()
+_tmdb_cache = {}
+
+
+def _load(name, default):
+    try:
+        with open(os.path.join(DATA_DIR, name), encoding="utf-8") as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return default
+
+
+def _save(name, value):
+    with file_lock:
+        os.makedirs(DATA_DIR, exist_ok=True)
+        path = os.path.join(DATA_DIR, name)
+        fd = os.open(path + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(value, f, ensure_ascii=False, indent=1)
+        os.replace(path + ".tmp", path)
+
+
+def config():
+    return {**DEFAULTS, **_load("config.json", {})}
+
+
+def save_config(new):
+    with file_lock:
+        cfg = config()
+        for key, default in DEFAULTS.items():
+            if key not in new or (key in SECRETS and new[key] == "********"):
+                continue
+            value = new[key]
+            if isinstance(default, bool):
+                value = bool(value)
+            elif isinstance(default, int):
+                if str(value).strip() == "":
+                    continue
+                value = max(0, int(value))
+            elif isinstance(default, list):
+                value = [int(v) for v in value]
+            else:
+                value = str(value).strip().rstrip("/")
+            cfg[key] = value
+        _save("config.json", cfg)
+
+
+def protected():
+    return _load("protected.json", {})
+
+
+def set_protected(key, title, on):
+    with file_lock:
+        items = protected()
+        if on:
+            items[key] = title
+        else:
+            items.pop(key, None)
+        _save("protected.json", items)
+
+
+def is_kept(item, kept):
+    return item["key"] in kept or bool(item.get("show_rk")) and "show:" + item["show_rk"] in kept
+
+
+def log(message):
+    with file_lock:
+        lines = _load("log.json", [])
+        lines.append(time.strftime("%d/%m %H:%M  ") + message)
+        _save("log.json", lines[-500:])
+    print(message, flush=True)
+
+
+def logs():
+    return _load("log.json", [])
+
+
+def last_scan():
+    return _load("scan.json", {"time": None, "items": [], "notes": []})
+
+
+def request(method, url, headers=None, body=None, params=None):
+    if params:
+        url += ("&" if "?" in url else "?") + urllib.parse.urlencode(params)
+    data = json.dumps(body).encode() if body is not None else None
+    headers = {"Accept": "application/json", **(headers or {})}
+    if data:
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            raw = resp.read()
+    except urllib.error.HTTPError as e:
+        # l'URL n'est pas reprise : elle peut contenir la clé TMDB
+        raise RuntimeError(f"{urllib.parse.urlsplit(url).path} : erreur HTTP {e.code}") from None
+    except (urllib.error.URLError, OSError) as e:
+        host = urllib.parse.urlsplit(url).netloc
+        raise RuntimeError(f"{host} injoignable ({getattr(e, 'reason', e)})") from None
+    try:
+        return json.loads(raw) if raw.strip() else None
+    except ValueError:
+        host = urllib.parse.urlsplit(url).netloc
+        raise RuntimeError(f"{host} : réponse inattendue (vérifie l'adresse)") from None
+
+
+class Plex:
+    def __init__(self, cfg):
+        self.url, self.token = cfg["plex_url"], cfg["plex_token"]
+
+    def call(self, path, method="GET", **params):
+        data = request(method, self.url + path, {"X-Plex-Token": self.token}, params=params)
+        return (data or {}).get("MediaContainer", {})
+
+    def paged(self, path, **params):
+        start, out = 0, []
+        while True:
+            page = self.call(path, **params, **{"X-Plex-Container-Start": start,
+                                                "X-Plex-Container-Size": 500})
+            batch = page.get("Metadata", [])
+            out += batch
+            start += len(batch)
+            if not batch or start >= page.get("totalSize", start):
+                return out
+
+
+class Arr:
+    def __init__(self, url, key):
+        self.url, self.key = url, key
+
+    def call(self, method, path, body=None, **params):
+        return request(method, f"{self.url}/api/v3/{path}", {"X-Api-Key": self.key}, body, params)
+
+    def protected_tag(self, label):
+        for tag in self.call("GET", "tag"):
+            if tag["label"].lower() == label.lower():
+                return tag["id"]
+        return None
+
+
+def tmdb(cfg, path, **params):
+    key = cfg["tmdb_key"]
+    headers = {}
+    if key.startswith("eyJ"):          # jeton v4
+        headers["Authorization"] = "Bearer " + key
+    else:
+        params["api_key"] = key
+    return request("GET", TMDB_URL + path, headers, params=params)
+
+
+def brand(name):
+    return next((label for label, names in BRANDS.items() if name.lower() in names), "")
+
+
+def preselect():
+    """Coche une seule fois les abonnements de départ, dès que la clé TMDB est connue."""
+    cfg = config()
+    if not cfg["tmdb_key"] or cfg["providers"] or cfg["providers_init"]:
+        return
+    try:
+        ids = [p["id"] for p in provider_list(cfg) if p["brand"] in MY_PLATFORMS]
+    except (RuntimeError, KeyError) as e:
+        log(f"TMDB : {e}")
+        return
+    save_config({"providers": ids, "providers_init": True})
+
+
+def provider_list(cfg):
+    out = {}
+    for kind in ("movie", "tv"):
+        data = tmdb(cfg, f"/watch/providers/{kind}", watch_region=cfg["region"], language="fr-FR")
+        for p in data["results"]:
+            out[p["provider_id"]] = p["provider_name"]
+    return sorted(({"id": i, "name": n, "brand": brand(n)} for i, n in out.items()),
+                  key=lambda p: p["name"].lower())
+
+
+def streaming_on(cfg, path):
+    """Noms des plateformes cochées qui proposent le titre par abonnement."""
+    cache_key = (cfg["region"], path)
+    hit = _tmdb_cache.get(cache_key)
+    if not hit or time.time() - hit[0] > 86400:
+        data = tmdb(cfg, path + "/watch/providers")
+        flat = data.get("results", {}).get(cfg["region"], {}).get("flatrate", [])
+        hit = _tmdb_cache[cache_key] = (time.time(), flat)
+    return [p["provider_name"] for p in hit[1] if p["provider_id"] in cfg["providers"]]
+
+
+def guid(item, source):
+    for g in item.get("Guid", []):
+        if g.get("id", "").startswith(source + "://"):
+            value = g["id"].split("://", 1)[1].split("?")[0]
+            return int(value) if value.isdigit() else None
+    return None
+
+
+def files_of(item):
+    return [p["file"] for m in item.get("Media", []) for p in m.get("Part", []) if p.get("file")]
+
+
+def same_file(plex_path, sonarr_file):
+    """Les racines diffèrent entre conteneurs, pas le chemin à partir du dossier de la série."""
+    relative = (sonarr_file.get("relativePath") or "").replace("\\", "/")
+    return bool(relative) and plex_path.replace("\\", "/").endswith("/" + relative)
+
+
+def describe(item, show=None):
+    base = show or item
+    minutes = int(item.get("duration", 0) / 60000)
+    return {"rk": str(item["ratingKey"]), "show_rk": str(show["ratingKey"]) if show else "",
+            "thumb": base.get("thumb", ""), "year": base.get("year"), "minutes": minutes,
+            "rating": item.get("audienceRating") or base.get("audienceRating") or base.get("rating"),
+            "genres": [g["tag"] for g in base.get("Genre", [])][:3],
+            "episode": item.get("title", "") if show else "",
+            "summary": (item.get("summary") or base.get("summary") or "")[:300]}
+
+
+def details(key):
+    """Fiche complète : Plex d'abord, TMDB pour ce qui manque."""
+    item = next((i for i in last_scan()["items"] if i["key"] == key), None)
+    if not item:
+        raise RuntimeError("Titre absent de la dernière analyse.")
+    cfg = config()
+    plex = Plex(cfg)
+
+    def metadata(rk):
+        return (plex.call(f"/library/metadata/{rk}", includeGuids=1).get("Metadata") or [{}])[0]
+
+    ep = metadata(item["rk"])
+    base = metadata(item["show_rk"]) if item["show_rk"] else ep
+    out = {"title": item["title"], "name": base.get("title", item["title"]), "year": base.get("year"),
+           "tagline": base.get("tagline", ""), "summary": base.get("summary", ""),
+           "episode": ep.get("title", "") if item["show_rk"] else "",
+           "episode_summary": ep.get("summary", "") if item["show_rk"] else "",
+           "minutes": item["minutes"], "rating": item["rating"],
+           "genres": [g["tag"] for g in base.get("Genre", [])],
+           "directors": [d["tag"] for d in ep.get("Director", [])],
+           "studio": base.get("studio", ""), "certificate": base.get("contentRating", ""),
+           "art": base.get("art", ""), "poster": base.get("thumb", ""),
+           "still": ep.get("thumb", "") if item["show_rk"] else "",
+           "cast": [{"name": r["tag"], "role": r.get("role", ""), "photo": r.get("thumb", "")}
+                    for r in base.get("Role", [])[:15]],
+           "files": files_of(ep), "reasons": item["reasons"], "size": item["size"]}
+    tmdb_id = guid(base, "tmdb")
+    if cfg["tmdb_key"] and tmdb_id and not (out["summary"] and out["cast"]):
+        try:
+            kind = "tv" if item["show_rk"] else "movie"
+            data = tmdb(cfg, f"/{kind}/{tmdb_id}", language="fr-FR", append_to_response="credits")
+            out["summary"] = out["summary"] or data.get("overview", "")
+            image = "https://image.tmdb.org/t/p/"
+            out["cast"] = out["cast"] or [
+                {"name": p["name"], "role": p.get("character", ""),
+                 "photo": image + "w185" + p["profile_path"] if p.get("profile_path") else ""}
+                for p in data.get("credits", {}).get("cast", [])[:15]]
+        except RuntimeError:
+            pass                              # la fiche Plex suffit
+    return out
+
+
+def check_services():
+    cfg = config()
+
+    def test(label, url, call):
+        if not url:
+            return {"name": label, "ok": False, "info": "non configuré"}
+        try:
+            return {"name": label, "ok": True, "info": call()}
+        except (RuntimeError, KeyError, TypeError, ValueError) as e:
+            return {"name": label, "ok": False, "info": str(e)}
+
+    def arr(app):
+        status = Arr(cfg[app + "_url"], cfg[app + "_key"]).call("GET", "system/status")
+        return "version " + str(status.get("version", "?"))
+
+    return [
+        test("Plex", cfg["plex_url"], lambda: f"{len(Plex(cfg).call('/library/sections')['Directory'])} bibliothèque(s)"),
+        test("Radarr", cfg["radarr_url"], lambda: arr("radarr")),
+        test("Sonarr", cfg["sonarr_url"], lambda: arr("sonarr")),
+        test("TMDB", cfg["tmdb_key"], lambda: tmdb(cfg, "/configuration") and "clé acceptée"),
+    ]
+
+
+def libraries():
+    sections = Plex(config()).call("/library/sections").get("Directory", [])
+    return [{"id": int(s["key"]), "name": s.get("title", s["key"]),
+             "folders": [x["path"] for x in s.get("Location", [])]}
+            for s in sections if s["type"] in ("movie", "show")]
+
+
+def arr_client(app):
+    cfg = config()
+    if app not in ("radarr", "sonarr") or not cfg[app + "_url"]:
+        raise RuntimeError("Service non configuré.")
+    return Arr(cfg[app + "_url"], cfg[app + "_key"])
+
+
+def recycle_bin(app, path=None):
+    """Lit, ou règle si `path` est fourni, la corbeille de Radarr / Sonarr."""
+    client = arr_client(app)
+    media = client.call("GET", "config/mediamanagement")
+    if path is not None:
+        media["recycleBin"] = path
+        client.call("PUT", f"config/mediamanagement/{media['id']}", media)
+        log(f"Corbeille {app.capitalize()} : {path or 'désactivée'}")
+    return media.get("recycleBin", "")
+
+
+def folders(app, path):
+    data = arr_client(app).call("GET", "filesystem", path=path or "/", includeFiles="false")
+    return {"parent": data.get("parent"),
+            "folders": [{"name": d["name"], "path": d["path"]} for d in data.get("directories", [])]}
+
+
+class Scanner:
+    def __init__(self, cfg):
+        self.cfg = cfg
+        self.plex = Plex(cfg)
+        self.radarr = Arr(cfg["radarr_url"], cfg["radarr_key"]) if cfg["radarr_url"] else None
+        self.sonarr = Arr(cfg["sonarr_url"], cfg["sonarr_key"]) if cfg["sonarr_url"] else None
+        self.notes = set()
+        self.items = []
+        self.history = None
+
+    def load_history(self):
+        self.history = []
+        for account in self.cfg["accounts"]:
+            seen = {}
+            for h in self.plex.paged("/status/sessions/history/all", accountID=account):
+                rk = str(h.get("ratingKey"))
+                seen[rk] = max(seen.get(rk, 0), h.get("viewedAt", 0))
+            self.history.append(seen)
+
+    def watched(self, item):
+        """Vrai si vu (par tous les comptes cochés) depuis assez longtemps."""
+        if not self.cfg["rule_watched"]:
+            return False
+        if self.cfg["accounts"]:
+            times = [h.get(str(item["ratingKey"])) for h in self.history]
+            if not all(times):
+                return False
+            when = max(times)
+        else:
+            if not item.get("viewCount"):
+                return False
+            when = item.get("lastViewedAt", 0)
+        return time.time() - when >= self.cfg["watched_days"] * 86400
+
+    def on_streaming(self, path):
+        if not (self.cfg["rule_streaming"] and self.cfg["tmdb_key"] and self.cfg["providers"]):
+            return []
+        try:
+            return streaming_on(self.cfg, path)
+        except RuntimeError as e:
+            # dans le doute, on garde
+            self.notes.add(f"TMDB : {e} (titres concernés conservés)")
+            return []
+
+    def protected_ids(self, section, plex_type):
+        """ratingKey des éléments portant le label Plex de protection."""
+        label = self.cfg["protect_label"].lower()
+        for d in self.plex.call(f"/library/sections/{section}/label", type=plex_type).get("Directory", []):
+            if label and d.get("title", "").lower() == label:
+                return {str(m["ratingKey"]) for m in self.plex.paged(
+                    f"/library/sections/{section}/all", type=plex_type, label=d["key"])}
+        return set()
+
+    def reasons(self, item, providers):
+        out = []
+        if self.watched(item):
+            out.append("Vu")
+        if providers:
+            out.append("Disponible : " + ", ".join(sorted(providers)))
+        return out
+
+    def excluded(self, paths):
+        folders = [f.strip().rstrip("/") for f in self.cfg["excluded_paths"].splitlines() if f.strip()]
+        return any(p == f or p.startswith(f + "/") for p in paths for f in folders)
+
+    def add(self, key, kind, title, reasons, size, action, meta):
+        self.items.append({"key": key, "kind": kind, "title": title, "reasons": reasons,
+                           "size": size, "action": action, **meta})
+
+    def scan(self):
+        if not (self.cfg["plex_url"] and self.cfg["plex_token"]):
+            raise RuntimeError("Plex n'est pas configuré (URL et token).")
+        if self.cfg["accounts"]:
+            self.load_history()
+        sections = self.plex.call("/library/sections").get("Directory", [])
+        movies = self.radarr_index()
+        series = self.sonarr_index()
+        playing = self.plex.call("/status/sessions").get("Metadata", [])
+        self.playing = {str(m.get("ratingKey")) for m in playing}
+        for section in sections:
+            if int(section["key"]) in self.cfg["skip_libraries"]:
+                continue
+            if section["type"] == "movie":
+                self.scan_movies(section["key"], movies)
+            elif section["type"] == "show":
+                self.scan_shows(section["key"], series)
+        return self.items
+
+    def radarr_index(self):
+        if not self.radarr:
+            return {}
+        tag = self.radarr.protected_tag(self.cfg["protect_label"])
+        return {m["tmdbId"]: {**m, "protected": tag in m.get("tags", [])}
+                for m in self.radarr.call("GET", "movie")}
+
+    def sonarr_index(self):
+        if not self.sonarr:
+            return {}
+        tag = self.sonarr.protected_tag(self.cfg["protect_label"])
+        return {s["tvdbId"]: {**s, "protected": tag in s.get("tags", [])}
+                for s in self.sonarr.call("GET", "series")}
+
+    def scan_movies(self, section, radarr):
+        keep = self.protected_ids(section, 1)
+        for m in self.plex.paged(f"/library/sections/{section}/all", type=1, includeGuids=1):
+            rk = str(m["ratingKey"])
+            if rk in keep or rk in self.playing or m.get("viewOffset") or self.excluded(files_of(m)):
+                continue                              # protégé ou lecture en cours
+            tmdb_id = guid(m, "tmdb")
+            if self.radarr and not tmdb_id:
+                self.notes.add(f"Non identifié par Plex, conservé : {m['title']}")
+                continue
+            managed = radarr.get(tmdb_id)
+            if managed and managed["protected"]:
+                continue
+            reasons = self.reasons(m, self.on_streaming(f"/movie/{tmdb_id}") if tmdb_id else [])
+            if not reasons:
+                continue
+            title = f"{m['title']} ({m.get('year', '?')})"
+            copy = managed and managed.get("movieFile")
+            if copy and any(same_file(path, copy) for path in files_of(m)):
+                f = managed["movieFile"]
+                self.add(f"movie:{rk}", "film", title, reasons, f.get("size", 0),
+                         {"type": "radarr", "movie": managed["id"], "file": f["id"]}, describe(m))
+            elif self.cfg["delete_unmanaged"]:
+                size = sum(p.get("size", 0) for x in m.get("Media", []) for p in x.get("Part", []))
+                self.add(f"movie:{rk}", "film", title, reasons, size,
+                         {"type": "plex", "ratingKey": rk, "section": section}, describe(m))
+            else:
+                self.notes.add(f"Hors Radarr, conservé : {title}")
+
+    def tv_tmdb_id(self, show, tvdb_id):
+        found = guid(show, "tmdb")
+        if found or not tvdb_id or not self.cfg["tmdb_key"]:
+            return found
+        try:
+            res = tmdb(self.cfg, f"/find/{tvdb_id}", external_source="tvdb_id")["tv_results"]
+        except RuntimeError as e:
+            self.notes.add(f"TMDB : {e}")
+            return None
+        return res[0]["id"] if res else None
+
+    def scan_shows(self, section, sonarr):
+        keep_shows = self.protected_ids(section, 2)
+        keep_eps = self.protected_ids(section, 4)
+        shows = {str(s["ratingKey"]): s for s in
+                 self.plex.paged(f"/library/sections/{section}/all", type=2, includeGuids=1)}
+        episodes = {}
+        for e in self.plex.paged(f"/library/sections/{section}/all", type=4):
+            episodes.setdefault(str(e.get("grandparentRatingKey")), []).append(e)
+
+        for show_key, eps in episodes.items():
+            show = shows.get(show_key)
+            if not show or show_key in keep_shows:
+                continue
+            tvdb_id = guid(show, "tvdb")
+            if self.sonarr and not tvdb_id:
+                self.notes.add(f"Non identifié par Plex, conservé : {show['title']}")
+                continue
+            managed = sonarr.get(tvdb_id)
+            if managed and managed["protected"]:
+                continue
+            tmdb_id = self.tv_tmdb_id(show, tvdb_id)
+            seasons = {}
+
+            def verdict(ep):
+                rk = str(ep["ratingKey"])
+                if rk in keep_eps or rk in self.playing or ep.get("viewOffset") or self.excluded(files_of(ep)):
+                    return []
+                n = ep.get("parentIndex")
+                if n not in seasons:
+                    # disponibilité vérifiée saison par saison ; spéciaux ignorés
+                    seasons[n] = (self.on_streaming(f"/tv/{tmdb_id}/season/{n}")
+                                  if tmdb_id and n else [])
+                return self.reasons(ep, seasons[n])
+
+            self.scan_episodes(section, show, eps, managed, verdict)
+
+    def scan_episodes(self, section, show, eps, managed, verdict):
+        # rapprochement par chemin relatif : insensible aux écarts de numérotation
+        sonarr_files, by_file = [], {}
+        if managed:
+            sonarr_files = self.sonarr.call("GET", "episodefile", seriesId=managed["id"])
+            for e in self.sonarr.call("GET", "episode", seriesId=managed["id"]):
+                by_file.setdefault(e.get("episodeFileId"), []).append(e)
+
+        groups = {}                                  # fichier -> épisodes Plex qu'il contient
+        for ep in eps:
+            for path in files_of(ep):
+                groups.setdefault(path, []).append(ep)
+
+        done = set()
+        for path, members in sorted(groups.items()):
+            verdicts = [verdict(e) for e in members]
+            if not all(verdicts):                    # un épisode du fichier à garder
+                continue
+            matches = [x for x in sonarr_files if same_file(path, x)]
+            if len(matches) > 1:
+                longest = max(len(x.get("relativePath", "")) for x in matches)
+                matches = [x for x in matches if len(x.get("relativePath", "")) == longest]
+            f = matches[0] if len(matches) == 1 else None
+            first = members[0]
+            label = "-".join(f"E{e.get('index', 0):02d}" for e in members)
+            title = f"{show['title']} S{first.get('parentIndex', 0):02d}{label}"
+            reasons = sorted({r for v in verdicts for r in v})
+            if f:
+                linked = by_file.get(f["id"], [])
+                if len(linked) > len(members):       # Plex ne voit pas tout le fichier
+                    continue
+                if f["id"] in done:
+                    continue
+                done.add(f["id"])
+                self.add(f"ep:{first['ratingKey']}", "série", title, reasons, f.get("size", 0),
+                         {"type": "sonarr", "file": f["id"], "episodes": [e["id"] for e in linked]},
+                         describe(first, show))
+            elif self.cfg["delete_unmanaged"]:
+                if any(len(files_of(e)) > 1 for e in members):
+                    self.notes.add(f"Plusieurs versions hors Sonarr, conservé : {title}")
+                    continue
+                size = sum(p.get("size", 0) for x in first.get("Media", [])
+                           for p in x.get("Part", []) if p.get("file") == path)
+                self.add(f"ep:{first['ratingKey']}", "série", title, reasons, size,
+                         {"type": "plex", "ratingKey": str(first["ratingKey"]), "section": section},
+                         describe(first, show))
+            else:
+                self.notes.add(f"Hors Sonarr, conservé : {title}")
+
+    def delete(self, item):
+        a = item["action"]
+        if a["type"] == "radarr":
+            # d'abord ne plus surveiller, sinon Radarr retélécharge
+            self.radarr.call("PUT", "movie/editor", {"movieIds": [a["movie"]], "monitored": False})
+            self.radarr.call("DELETE", f"moviefile/{a['file']}")
+        elif a["type"] == "sonarr":
+            self.sonarr.call("PUT", "episode/monitor",
+                             {"episodeIds": a["episodes"], "monitored": False})
+            self.sonarr.call("DELETE", f"episodefile/{a['file']}")
+        else:
+            self.plex.call(f"/library/metadata/{a['ratingKey']}", method="DELETE")
+
+
+def _scan(cfg):
+    scanner = Scanner(cfg)
+    items = scanner.scan()
+    now = time.time()
+    pending = _load("pending.json", {})
+    kept = protected()
+    items = [i for i in items if not is_kept(i, kept)]
+    pending = {i["key"]: pending.get(i["key"], now) for i in items}
+    for i in items:
+        wait = cfg["grace_days"] * 86400 - (now - pending[i["key"]])
+        i["days_left"] = max(0, -int(-wait // 86400))
+    items.sort(key=lambda i: (pending[i["key"]], i["title"]))
+    _save("pending.json", pending)
+    _save("scan.json", {"time": time.strftime("%d/%m/%Y %H:%M"), "items": items,
+                        "notes": sorted(scanner.notes)[:200]})
+    return scanner, items
+
+
+def notify(cfg, title, message):
+    if not cfg["ntfy_url"].startswith(("http://", "https://")):
+        return False
+    req = urllib.request.Request(cfg["ntfy_url"], data=message.encode(), method="POST",
+                                 headers={"Title": title})
+    try:
+        urllib.request.urlopen(req, timeout=20).close()
+        return True
+    except (urllib.error.URLError, OSError) as e:
+        log(f"Notification non envoyée : {getattr(e, 'reason', e)}")
+        return False
+
+
+def names(items):
+    text = "\n".join(i["title"] for i in items[:8])
+    return text + (f"\n… et {len(items) - 8} autre(s)" if len(items) > 8 else "")
+
+
+def detect(host):
+    """Lit les clés dans les dossiers CasaOS (montés en lecture seule) et vérifie chaque service."""
+    found, cfg, new = [], config(), {}
+    skip = {"metadata", "media", "cache", "mediacover", "logs", "backups", "codecs", "crash reports"}
+    apps = cfg["apps_dir"] or APPS_DIR
+    for root, dirs, files in os.walk(apps):
+        depth = root[len(apps):].count(os.sep)
+        dirs[:] = [] if depth >= 7 else [d for d in dirs if d.lower() not in skip]
+        for name in files:
+            if name not in ("config.xml", "Preferences.xml"):
+                continue
+            try:
+                xml = ElementTree.parse(os.path.join(root, name)).getroot()
+                if name == "Preferences.xml":
+                    token = xml.get("PlexOnlineToken")
+                    if not token or cfg["plex_token"] or "plex_token" in new:
+                        continue
+                    url = f"http://{host}:32400"
+                    Plex({"plex_url": url, "plex_token": token}).call("/library/sections")
+                    new.update(plex_url=url, plex_token=token)
+                    found.append("Plex")
+                else:
+                    key, port = xml.findtext("ApiKey"), xml.findtext("Port")
+                    label = (xml.findtext("InstanceName") or "") + root[len(apps):]
+                    for app in ("radarr", "sonarr"):
+                        if app in label.lower() and key and port and not cfg[app + "_key"] \
+                                and app + "_key" not in new:
+                            base = (xml.findtext("UrlBase") or "").strip("/")
+                            url = f"http://{host}:{int(port)}" + (f"/{base}" if base else "")
+                            Arr(url, key).call("GET", "system/status")
+                            new.update({app + "_url": url, app + "_key": key})
+                            found.append(app.capitalize())
+            except (OSError, ValueError, RuntimeError, ElementTree.ParseError):
+                continue
+    if new:
+        save_config(new)
+        log("Détection automatique : " + ", ".join(found))
+    return found
+
+
+def run(keys=None, scheduled=False):
+    """Analyse, puis supprime : la sélection `keys`, ou en mode planifié les éléments mûrs."""
+    with lock:
+        preselect()
+        cfg = config()
+        try:
+            scanner, items = _scan(cfg)
+        except Exception as e:
+            log(f"Analyse interrompue, rien n'a été supprimé : {e}")
+            if scheduled and _load("error.json", "") != str(e):   # une seule alerte par panne
+                notify(cfg, "PlexNettoyeur : analyse en echec", str(e))
+            _save("error.json", str(e))
+            raise
+        _save("error.json", "")
+        fresh = []
+        if scheduled:                    # une analyse manuelle ne "consomme" pas l'alerte
+            seen = set(_load("notified.json", []))
+            fresh = [i for i in items if i["key"] not in seen]
+            _save("notified.json", [i["key"] for i in items])
+        if fresh:
+            when = (f"Suppression automatique dans {cfg['grace_days']} j."
+                    if cfg["live"] and cfg["auto"] else "Rien n'est supprimé sans toi.")
+            notify(cfg, f"PlexNettoyeur : {len(fresh)} nouveau(x)", names(fresh) + "\n" + when)
+        log(f"Analyse terminée : {len(items)} élément(s) candidat(s).")
+        if keys is not None:
+            targets = [i for i in items if i["key"] in keys]
+            if len(targets) < len(keys):
+                log(f"{len(keys) - len(targets)} titre(s) sélectionné(s) ne remplissent plus les critères.")
+        elif scheduled:
+            targets = [i for i in items if i["days_left"] == 0]
+        else:
+            return
+        if not cfg["live"]:
+            log(f"SIMULATION : {len(targets)} élément(s) auraient été supprimés.")
+            return
+        if len(targets) > cfg["max_delete"]:
+            log(f"Plafond atteint : {cfg['max_delete']} suppressions sur {len(targets)}.")
+            targets = targets[:cfg["max_delete"]]
+        removed, sections, done = set(), set(), []
+        for i in targets:
+            if is_kept(i, protected()):
+                continue
+            try:
+                scanner.delete(i)
+                removed.add(i["key"])
+                done.append(i)
+                sections.add(i["action"].get("section"))
+                log(f"Supprimé : {i['title']} ({' · '.join(i['reasons'])})")
+            except Exception as e:
+                log(f"Échec pour {i['title']} : {e}")
+        for s in sections - {None}:
+            try:
+                scanner.plex.call(f"/library/sections/{s}/refresh")
+            except Exception:
+                pass
+        if done:
+            freed = sum(i["size"] for i in done) / 1e9
+            notify(cfg, f"PlexNettoyeur : {len(done)} supprime(s), {freed:.1f} Go", names(done))
+        data = last_scan()
+        data["items"] = [i for i in data["items"] if i["key"] not in removed]
+        _save("scan.json", data)
