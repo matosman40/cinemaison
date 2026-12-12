@@ -64,7 +64,7 @@
   <header><h1>TV et sport</h1><button type="button" id="favManage">Favoris</button></header>
   <div class="search"><svg aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="tvQuery" enterkeyhint="search" placeholder="Film, série, équipe, réalisateur" aria-label="Chercher à la télé et à la demande"></div>
   <div class="pills" id="tvTheme"><button type="button" data-v="tonight" aria-pressed="true">Ce soir</button><button type="button" data-v="live" aria-pressed="false">En ce moment</button><button type="button" data-v="films" aria-pressed="false">Films</button><button type="button" data-v="series" aria-pressed="false">Séries</button><button type="button" data-v="replay" aria-pressed="false">Replay</button><button type="button" data-v="fav" aria-pressed="false">Mes favoris</button><button type="button" data-v="foot" aria-pressed="false">Foot</button><button type="button" data-v="rugby" aria-pressed="false">Rugby</button><button type="button" data-v="f1" aria-pressed="false">Formule 1</button><button type="button" data-v="moto" aria-pressed="false">Moto</button><button type="button" data-v="tennis" aria-pressed="false">Tennis</button><button type="button" data-v="basket" aria-pressed="false">Basket</button><button type="button" data-v="sport" aria-pressed="false">Tout le sport</button><button type="button" data-v="docs" aria-pressed="false">Documentaires</button><button type="button" data-v="jeunesse" aria-pressed="false">Jeunesse</button><button type="button" data-v="info" aria-pressed="false">Infos</button><button type="button" data-v="all" aria-pressed="false">Tout</button></div>
-  <button type="button" class="wide" id="followManage">Mes alertes : équipes, sports, thèmes</button>
+  <button type="button" class="wide ghost" id="followManage">Mes alertes sport et thèmes</button>
   <div id="tvGuide">
     <div class="pills" id="tvDays" hidden></div>
     <div class="sortbar"><select id="tvChannel" aria-label="Chaîne"><option value="">Toutes les chaînes</option></select><span></span></div>
@@ -137,10 +137,8 @@
 
 <section id="where" class="view" hidden>
   <header><h1>Découvrir</h1></header>
-  <div class="cats" id="whereCats"></div>
-  <button type="button" class="link" id="catEdit">Modifier les catégories</button>
-  <button type="button" class="wide" id="buyOpen">Mes achats Apple TV</button>
   <div class="seg" id="whereKind"><button type="button" data-v="foryou" aria-pressed="true">Pour moi</button><button type="button" data-v="soon" aria-pressed="false">Calendrier</button><button type="button" data-v="seen" aria-pressed="false">Vus</button><button type="button" data-v="all" aria-pressed="false">Chercher</button></div>
+  <div class="cats" id="whereCats"></div>
   <div id="tonightView" hidden>
     <h2>Ce soir</h2>
     <div class="seg" id="tnWho"><button type="button" data-v="all" aria-pressed="true">Entre adultes</button><button type="button" data-v="kids" aria-pressed="false">Avec les enfants</button></div>
@@ -158,7 +156,8 @@
     <div class="grid" id="catGrid"></div>
     <button type="button" class="wide" id="catMore" hidden>Voir plus</button>
   </div>
-  <div id="forYou"><p class="mut" id="fyInfo" role="status"></p><button type="button" class="wide pri" id="fyRandom" hidden>Que regarder ce soir ?</button><div id="fyRows"></div></div>
+  <div id="forYou"><p class="mut" id="fyInfo" role="status"></p><button type="button" class="wide pri" id="fyRandom" hidden>Que regarder ce soir ?</button><div id="fyRows"></div>
+    <div class="duo more"><button type="button" class="ghost" id="catEdit">Mes catégories</button><button type="button" class="ghost" id="buyOpen">Achats Apple TV</button></div></div>
   <div id="soon" hidden>
     <div id="cal">
       <div class="calHead"><button type="button" id="calPrev" aria-label="Mois précédent">‹</button><h2 id="calTitle" aria-live="polite"></h2><button type="button" id="calNext" aria-label="Mois suivant">›</button></div>

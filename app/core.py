@@ -290,6 +290,11 @@ class Arr:
         return None
 
 
+def plural(count, one, many=None):
+    """« 1 film », « 3 films »."""
+    return f"{count} {(many or one + 's') if count > 1 else one}"
+
+
 def tmdb(cfg, path, **params):
     key = cfg["tmdb_key"]
     headers = {}
@@ -429,7 +434,7 @@ def check_services():
         return "version " + str(status.get("version", "?"))
 
     return [
-        test("Plex", cfg["plex_url"], lambda: f"{len(Plex(cfg).call('/library/sections')['Directory'])} bibliothèque(s)"),
+        test("Plex", cfg["plex_url"], lambda: plural(len(Plex(cfg).call('/library/sections')['Directory']), "bibliothèque")),
         test("Radarr", cfg["radarr_url"], lambda: arr("radarr")),
         test("Sonarr", cfg["sonarr_url"], lambda: arr("sonarr")),
         test("TMDB", cfg["tmdb_key"], lambda: tmdb(cfg, "/configuration") and "clé acceptée"),
@@ -920,8 +925,8 @@ def monthly_report(cfg):
             if time.strftime("%Y-%m", time.localtime(h["time"])) == previous]
     waiting = last_scan()["items"]
     return notify(cfg, "PlexNettoyeur : bilan du mois",
-                  f"{len(gone)} suppression(s), {sum(h['size'] for h in gone) / 1e9:.1f} Go libérés.\n"
-                  f"{len(waiting)} titre(s) en attente, {sum(i['size'] for i in waiting) / 1e9:.1f} Go.")
+                  f"{plural(len(gone), 'suppression')}, {sum(h['size'] for h in gone) / 1e9:.1f} Go libérés.\n"
+                  f"{plural(len(waiting), 'titre')} en attente, {sum(i['size'] for i in waiting) / 1e9:.1f} Go.")
 
 
 def radarr_options():
@@ -962,7 +967,7 @@ def notify(cfg, title, message):
 
 def names(items):
     text = "\n".join(i["title"] for i in items[:8])
-    return text + (f"\n… et {len(items) - 8} autre(s)" if len(items) > 8 else "")
+    return text + (f"\n… et {plural(len(items) - 8, 'autre')}" if len(items) > 8 else "")
 
 
 def detect(host):
@@ -1063,7 +1068,7 @@ def run(keys=None, scheduled=False):
         if done:
             freed = sum(i["size"] for i in done) / 1e9
             record(done)
-            notify(cfg, f"PlexNettoyeur : {len(done)} supprime(s), {freed:.1f} Go", names(done))
+            notify(cfg, f"PlexNettoyeur : {plural(len(done), 'supprimé')}, {freed:.1f} Go", names(done))
         data = last_scan()
         data["items"] = [i for i in data["items"] if i["key"] not in removed]
         _save("scan.json", data)

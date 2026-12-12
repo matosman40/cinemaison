@@ -219,10 +219,10 @@ def diagnostic():
     state = trakt.status()
     if cfg["trakt_id"]:
         add("Trakt", state["connected"] and not state["error"], state["error"] or (
-            f"{state['movies']} film(s), {state['shows']} série(s), mis à jour le {state['updated'] or 'jamais'}"
+            f"{core.plural(state['movies'], 'film')}, {core.plural(state['shows'], 'série')}, mis à jour le {state['updated'] or 'jamais'}"
             if state["connected"] else "application saisie mais compte non connecté"))
     guide = tv.load()
-    stale = f"dernière mise à jour impossible ({guide['error']})" if guide.get("error") else ""
+    stale = "le site du guide n'a pas répondu à la dernière mise à jour" if guide.get("error") else ""
     add("Programme TV", bool(guide.get("programs")) and not stale, ", ".join(filter(None, [
         f"{len(guide['programs'])} programmes, {len(guide.get('channels', {}))} chaînes"
         if guide.get("programs") else "pas encore téléchargé", stale])))
@@ -246,10 +246,10 @@ def diagnostic():
             why = c["blocked"] or "supprimables"
             counts[why] = counts.get(why, 0) + 1
         for why, number in sorted(counts.items(), key=lambda x: -x[1]):
-            add(why[0].upper() + why[1:], None, f"{number} film(s)")
+            add(why[0].upper() + why[1:], None, core.plural(number, "film"))
         add("Films jeunesse", None, f"{sum(c['kids'] for c in cards)}, "
             + ("jamais proposés au nettoyage" if cfg["protect_kids"] else "traités comme les autres"))
-        add("Sans note IMDb dans Radarr", None, f"{sum(not c['imdb'] for c in cards)} film(s)")
+        add("Sans note IMDb dans Radarr", None, core.plural(sum(not c['imdb'] for c in cards), "film"))
     except (RuntimeError, KeyError, TypeError) as e:
         add("Lecture de la bibliothèque", False, str(e))
     notes = core.last_scan()["notes"]

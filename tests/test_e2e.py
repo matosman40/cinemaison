@@ -423,7 +423,7 @@ def main():
     assert not core.monthly_report(core.config()), "pas de bilan à l'installation"
     core._save("report.json", "2000-01")
     core._save("history.json", [{"time": 946684800 + 86400 * 10, "title": "x", "size": 2 * 10 ** 9}])
-    assert core.monthly_report(core.config()) and "1 suppression(s), 2.0 Go" in mails[0], mails
+    assert core.monthly_report(core.config()) and "1 suppression, 2.0 Go" in mails[0], mails
     assert not core.monthly_report(core.config())
     core.notify = original
     core.save_config({"ntfy_url": "", "live": False})
