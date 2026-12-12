@@ -310,7 +310,8 @@ class Handler(BaseHTTPRequestHandler):
                 key = f"releases:{q.get('period', 'week')}:{q.get('source', 'tendances')}"
                 self.reply(200, cache.get(key, 900, lambda: discover.releases(q)))
             elif url.path == "/api/discover":
-                self.reply(200, discover.discover(q))
+                key = "discover:" + "&".join(f"{k}={v}" for k, v in sorted(q.items()))
+                self.reply(200, cache.get(key, 900, lambda: discover.discover(q)))
             elif url.path == "/api/genres":
                 self.reply(200, discover.genres(q.get("type", "")))
             elif url.path == "/api/search":

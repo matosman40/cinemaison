@@ -113,6 +113,18 @@ def genres(kind):
     return core.tmdb(cfg, f"/genre/{kind}/list", language="fr-FR").get("genres", [])
 
 
+# catégories : filtres TMDB pour les films et pour les séries
+CATEGORIES = {
+    "enfants": {"movie": {"with_genres": "10751", "without_genres": "27,53", "certification_country": "FR",
+                          "certification.lte": "10"},
+                "tv": {"with_genres": "10762"}},
+    "animes": {"movie": {"with_genres": "16", "with_original_language": "ja"},
+               "tv": {"with_genres": "16", "with_original_language": "ja"}},
+    "dramas": {"movie": {"with_genres": "18", "without_genres": "16", "with_original_language": "ko|ja|zh|th|id"},
+               "tv": {"with_genres": "18", "without_genres": "16,10766", "with_original_language": "ko|ja|zh|th|id"}},
+}
+
+
 def discover(q):
     cfg = core.config()
     if not cfg["tmdb_key"]:
@@ -120,17 +132,22 @@ def discover(q):
     kind = "tv" if q.get("type") == "tv" else "movie"
     sort = q.get("sort") if q.get("sort") in ("imdb", "date", "popular") else "imdb"
     page = max(1, int(q.get("page") or 1))
+    category = CATEGORIES.get(q.get("cat"), {}).get(kind, {})
+    everywhere = bool(category) and q.get("all") == "1"
     providers = [int(p) for p in q.get("providers", "").split(",") if p] or cfg["providers"]
-    if not providers:
+    if not providers and not everywhere:
         raise RuntimeError("Active au moins un abonnement dans les réglages.")
 
     date_field = "primary_release_date" if kind == "movie" else "first_air_date"
-    params = {"watch_region": cfg["region"], "with_watch_providers": "|".join(map(str, providers)),
-              "with_watch_monetization_types": "flatrate", "language": "fr-FR", "include_adult": "false",
+    params = {"language": "fr-FR", "include_adult": "false",
               "sort_by": {"imdb": "vote_average.desc", "date": date_field + ".desc",
                           "popular": "popularity.desc"}[sort]}
+    if not everywhere:
+        params.update(watch_region=cfg["region"], with_watch_providers="|".join(map(str, providers)),
+                      with_watch_monetization_types="flatrate")
+    params.update(category)
     if sort == "imdb":
-        params["vote_count.gte"] = 200
+        params["vote_count.gte"] = 50 if category else 200
     if sort == "date":
         params[date_field + ".lte"] = datetime.date.today().isoformat()
     if q.get("year"):

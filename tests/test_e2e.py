@@ -619,6 +619,21 @@ def main():
     saison = sheets.season(555, 3)
     assert [e["number"] for e in saison["episodes"]] == [1, 2], saison
 
+    # catégories : filtres propres, avec ou sans limite aux abonnements
+    seen_params = []
+    real = core.tmdb
+    core.tmdb = lambda cfg, path, **kw: (seen_params.append((path, kw)) or {"results": []}) if path.startswith("/discover/") else real(cfg, path, **kw)
+    try:
+        import discover as disc
+        disc.discover({"cat": "animes", "type": "tv", "all": "1"})
+        path, kw = seen_params[0]
+        assert path == "/discover/tv" and kw["with_original_language"] == "ja" and "with_watch_providers" not in kw, kw
+        del seen_params[:]
+        disc.discover({"cat": "enfants", "type": "movie", "all": "0"})
+        assert seen_params[0][1]["certification.lte"] == "10" and "with_watch_providers" in seen_params[0][1]
+    finally:
+        core.tmdb = real
+
     # fiche détaillée
     core.save_config({"live": False})
     core.set_protected("movie:2", "SurCanal", False)

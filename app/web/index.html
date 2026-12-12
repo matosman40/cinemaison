@@ -32,6 +32,8 @@
 <section id="home" class="view">
   <header><h1>Nouveautés</h1><button type="button" class="round" id="gear" aria-label="Réglages"><svg aria-hidden="true"><use href="#i-gear"/></svg></button></header>
   <div id="hero"></div>
+  <div class="cats" id="homeCats"><button type="button" data-cat="enfants">Enfants</button><button type="button" data-cat="animes">Animés</button><button type="button" data-cat="dramas">Dramas</button></div>
+  <div id="greatBlock" hidden><h2>À ne pas rater</h2><p class="mut">Notés 8 et plus sur IMDb, dans tes abonnements, pas encore vus.</p><div class="rail" id="greatRail"></div></div>
   <div id="recentBlock" hidden>
     <h2>Ajoutés sur ton serveur</h2>
     <div class="seg" id="recentKind"><button type="button" data-v="movies" aria-pressed="true">Films</button><button type="button" data-v="shows" aria-pressed="false">Séries</button></div>
@@ -122,7 +124,17 @@
 
 <section id="where" class="view" hidden>
   <header><h1>Découvrir</h1></header>
+  <div class="cats" id="whereCats"><button type="button" data-cat="enfants">Enfants</button><button type="button" data-cat="animes">Animés</button><button type="button" data-cat="dramas">Dramas</button></div>
   <div class="seg" id="whereKind"><button type="button" data-v="foryou" aria-pressed="true">Pour moi</button><button type="button" data-v="soon" aria-pressed="false">À venir</button><button type="button" data-v="seen" aria-pressed="false">Vus</button><button type="button" data-v="all" aria-pressed="false">Chercher</button></div>
+  <div id="catView" hidden>
+    <h2 id="catTitle"></h2><p class="mut" id="catAbout"></p>
+    <div class="seg" id="catKind"><button type="button" data-v="movie" aria-pressed="true">Films</button><button type="button" data-v="tv" aria-pressed="false">Séries</button></div>
+    <div class="pills" id="catSort"><button type="button" data-v="imdb" aria-pressed="true">Les mieux notés</button><button type="button" data-v="date" aria-pressed="false">Nouveautés</button><button type="button" data-v="popular" aria-pressed="false">Populaires</button></div>
+    <label class="sw">Seulement dans mes abonnements<input type="checkbox" id="catMine"></label>
+    <p class="mut" id="catInfo" role="status"></p>
+    <div class="grid" id="catGrid"></div>
+    <button type="button" class="wide" id="catMore" hidden>Voir plus</button>
+  </div>
   <div id="forYou"><p class="mut" id="fyInfo" role="status"></p><button type="button" class="wide pri" id="fyRandom" hidden>Que regarder ce soir ?</button><div id="fyRows"></div></div>
   <div id="soon" hidden>
     <form id="followForm"><div class="search"><svg aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="followQuery" enterkeyhint="search" placeholder="Ajouter une série que je regarde" aria-label="Ajouter une série à suivre"></div></form>

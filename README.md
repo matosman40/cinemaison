@@ -24,6 +24,9 @@ téléchargés chaque semaine, pour un usage personnel uniquement. Information c
 - **Fiche d'un titre** : affiche avec son logo, note, bande-annonce et extraits vidéo, saisons avec image et
   résumé de chaque épisode, réalisateurs et acteurs (toucher un nom ouvre sa filmographie), images, plateformes
   avec leurs logos, titres du même genre. Les vidéos viennent de YouTube et ne sont chargées qu'au toucher.
+- **Très bien notés** : à partir de 8 sur IMDb, le titre est encadré en or partout, et l'accueil a une
+  rangée « À ne pas rater » (tes abonnements, pas encore vus).
+- **Catégories** : Enfants, Animés (japonais) et Dramas (Corée, Japon, Chine, Thaïlande, Indonésie).
 - **Recherche** : par titre, réalisateur ou acteur, dans Découvrir et dans l'onglet TV.
 - **TV** : programme jusqu'à 5 jours avec images, notes et distribution, soirée, films, séries, choix de la chaîne,
   autres diffusions. **Replay** liste les films et séries par plateforme (données JustWatch, incomplètes pour

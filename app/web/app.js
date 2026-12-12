@@ -45,7 +45,10 @@ function picture(src, className, fallback) {
   p.onerror = () => p.replaceWith(fallback || "");
   return p;
 }
-const note = r => r.imdb ? el("span", {className: "score imdb", textContent: "IMDb " + r.imdb.toFixed(1)})
+const GREAT = 8;
+const great = r => (r?.imdb || 0) >= GREAT;
+const imdbBadge = v => el("span", {className: "score imdb" + (v >= GREAT ? " top" : ""), textContent: (v >= GREAT ? "★ " : "") + "IMDb " + v.toFixed(1)});
+const note = r => r.imdb ? imdbBadge(r.imdb)
   : r.tmdb ? el("span", {className: "score", textContent: "TMDB " + r.tmdb.toFixed(1)}) : "";
 const chip = text => el("span", {className: "tag", textContent: text});
 const empty = text => el("p", {className: "empty", textContent: text});
@@ -187,10 +190,10 @@ $("#followForm").onsubmit = guard(async e => {
       add.disabled = true; add.textContent = "Suivi"; toast(r.title + " ajouté au calendrier");
       loadSoon();
     }));
-    const info = el("button", {type: "button", className: "soonRow"},
+    const info = el("button", {type: "button", className: "soonRow" + (great(r) ? " great" : "")},
       el("span", {className: "mini"}, picture(r.poster, "", icon(r.type === "movie" ? "film" : "tv"))),
       el("span", {className: "info"}, el("b", {textContent: r.title}),
-        el("span", {textContent: (r.type === "movie" ? "Film" : "Série") + (r.year ? " de " + r.year : "")})));
+        el("span", {textContent: (r.type === "movie" ? "Film" : "Série") + (r.year ? " de " + r.year : "")}), note(r)));
     info.onclick = () => openWhere(r);
     return el("div", {className: "found"}, info, add);
   }) : [empty("Rien trouvé. Essaie avec le titre d'origine.")]));
@@ -392,12 +395,61 @@ $("#fyRandom").onclick = () => {
 };
 document.querySelectorAll("#whereKind button").forEach(b => b.onclick = () => {
   whereKind = b.dataset.v; segment($("#whereKind"), whereKind);
+  $("#catView").hidden = true; segmentCat("");
   $("#history").hidden = whereKind !== "seen";
   if (whereKind === "seen") loadHistory();
   $("#forYou").hidden = whereKind !== "foryou"; $("#soon").hidden = whereKind !== "soon"; $("#whereAll").hidden = whereKind !== "all";
   if (whereKind === "foryou") loadForYou();
   if (whereKind === "soon") loadSoon();
 });
+
+/* ---------- catégories ---------- */
+const CATS = {enfants: ["Pour les enfants", "Films familiaux jusqu'à 10 ans et séries jeunesse. Vérifie l'âge sur la fiche."],
+  animes: ["Animés", "Animation japonaise, films et séries."],
+  dramas: ["Dramas", "Séries et films d'Asie : Corée, Japon, Chine, Thaïlande, Indonésie."]};
+let cat = "", catKind = "movie", catSort = "imdb", catPage = 1, catTicket = 0;
+function segmentCat(value) {
+  document.querySelectorAll("#whereCats button").forEach(b => b.setAttribute("aria-pressed", b.dataset.cat === value));
+}
+function openCategory(name) {
+  cat = name; catKind = name === "dramas" ? "tv" : "movie";
+  open_("where");
+  whereKind = "cat"; segment($("#whereKind"), whereKind); segmentCat(name);
+  for (const id of ["forYou", "soon", "history", "whereAll"]) $("#" + id).hidden = true;
+  $("#catView").hidden = false;
+  [$("#catTitle").textContent, $("#catAbout").textContent] = CATS[name];
+  segment($("#catKind"), catKind);
+  loadCategory();
+}
+async function loadCategory(more) {
+  const ticket = ++catTicket;
+  catPage = more ? catPage + 1 : 1;
+  if (!more) $("#catGrid").replaceChildren(...skeletons(9));
+  $("#catMore").hidden = true; $("#catInfo").textContent = "";
+  let d;
+  try { d = await api("/api/discover?" + new URLSearchParams({cat, type: catKind, sort: catSort, page: catPage, all: $("#catMine").checked ? "0" : "1"})); }
+  catch (e) { if (ticket === catTicket) $("#catGrid").replaceChildren(empty(e.message)); return; }
+  if (ticket !== catTicket) return;
+  const tiles = d.items.map(tile);
+  if (more) $("#catGrid").append(...tiles);
+  else $("#catGrid").replaceChildren(...(tiles.length ? tiles : [empty("Rien trouvé avec ce choix.")]));
+  $("#catMore").hidden = !d.more;
+}
+document.querySelectorAll("#homeCats button, #whereCats button").forEach(b => b.onclick = () => openCategory(b.dataset.cat));
+document.querySelectorAll("#catKind button").forEach(b => b.onclick = () => { catKind = b.dataset.v; segment($("#catKind"), catKind); loadCategory(); });
+document.querySelectorAll("#catSort button").forEach(b => b.onclick = () => { catSort = b.dataset.v; segment($("#catSort"), catSort); loadCategory(); });
+$("#catMine").onchange = () => loadCategory();
+$("#catMore").onclick = () => loadCategory(true);
+
+/* ---------- pépites ---------- */
+async function loadGreat() {             // en arrière-plan : films et séries 8+ pas encore vus
+  try {
+    const [m, s] = await Promise.all(["movie", "tv"].map(type => api(`/api/discover?type=${type}&sort=imdb&min=${GREAT}&unseen=1`)));
+    const mix = m.items.flatMap((x, n) => [x, s.items[n]]).concat(s.items.slice(m.items.length)).filter(Boolean).slice(0, 20);
+    $("#greatBlock").hidden = !mix.length;
+    $("#greatRail").replaceChildren(...mix.map(tile));
+  } catch { $("#greatBlock").hidden = true; }
+}
 
 /* ---------- historique ---------- */
 let past = null, hKind = "all", hShown = 60;
@@ -487,7 +539,7 @@ function addButton(r) {
   return b;
 }
 function tile(r) {
-  const b = el("button", {type: "button", className: "tile"},
+  const b = el("button", {type: "button", className: "tile" + (great(r) ? " great" : "")},
     el("div", {className: "cover"}, picture(r.poster, "", icon(r.type === "movie" ? "film" : "tv")), note(r),
       r.owned ? el("span", {className: "owned", title: "Sur ton serveur"}, icon("library")) : "",
       r.seen ? el("span", {className: "seen", textContent: "Vu"}) : ""),
@@ -507,7 +559,7 @@ const day = v => v ? new Date(typeof v === "number" ? v * 1000 : v + "T12:00:00"
 
 function badges(m) {
   const out = [];
-  if (m.imdb) out.push(el("span", {className: "score imdb", textContent: "IMDb " + m.imdb.toFixed(1)}));
+  if (m.imdb) out.push(imdbBadge(m.imdb));
   if (m.tmdb) out.push(el("span", {className: "score", textContent: "TMDB " + m.tmdb.toFixed(1)}));
   if (m.rt) out.push(el("span", {className: "score", textContent: "Rotten " + Math.round(m.rt) + " %"}));
   if (m.meta) out.push(el("span", {className: "score", textContent: "Metacritic " + Math.round(m.meta)}));
@@ -897,7 +949,7 @@ function tvRow(p) {
   const bar = p.live ? el("progress", {max: p.stop - p.start, value: Date.now() / 1000 - p.start, ariaLabel: "Avancement"}) : "";
   const about = [p.ep || "", p.sub || ""].filter(Boolean).join(", ");
   const kind = [p.categories[0] || "", p.year || ""].filter(Boolean).join(", ");
-  const row = el("button", {type: "button", className: "prog" + (p.favorite ? " fav" : "")},
+  const row = el("button", {type: "button", className: "prog" + (p.favorite ? " fav" : "") + (great(p.meta) ? " great" : "")},
     el("span", {className: "shot"}, picture(tvImage(p), "", icon("tv")), el("span", {className: "at", textContent: hour(p.start)})),
     el("span", {className: "info"}, el("b", {textContent: p.title}), about ? el("span", {textContent: about}) : "",
       el("small", {}, channelLogo(p), `${p.channel}, ${p.live ? "en cours" : duration(p)}${p.replay ? ", rediffusion" : ""}`),
@@ -947,10 +999,10 @@ async function loadDemand(query, ticket) {
   if (ticket !== tvTicket && $("#tvQuery").value.trim() !== query) return;
   $("#tvDemand").replaceChildren(names, el("h2", {textContent: "Où regarder à la demande"}), ...(d.items.length ? d.items.map(r => {
     const lines = offerLines(r.offers);
-    const b = el("button", {type: "button", className: "soonRow"},
+    const b = el("button", {type: "button", className: "soonRow" + (great(r) ? " great" : "")},
       el("span", {className: "mini"}, picture(r.poster, "", icon(r.type === "movie" ? "film" : "tv"))),
       el("span", {className: "info"}, el("b", {textContent: r.title}),
-        el("span", {textContent: [r.type === "movie" ? "Film" : "Série", r.year, r.imdb ? "IMDb " + r.imdb.toFixed(1) : ""].filter(Boolean).join(", ")}),
+        el("span", {textContent: [r.type === "movie" ? "Film" : "Série", r.year].filter(Boolean).join(", ")}), note(r),
         r.owned ? el("span", {className: "tag", textContent: "Sur ton serveur"}) : "",
         ...(lines.length ? lines : ["Pas d'offre par abonnement ni gratuite"]).map(t => el("span", {textContent: t}))));
     b.onclick = () => openWhere(r);
@@ -1164,6 +1216,7 @@ async function loadHome() {
   homeTime = Date.now();
   loadRecent();
   loadHomeSoon();
+  loadGreat();
   const key = period + source, known = releaseCache.get(key);
   if (known) drawHome(known);
   else {

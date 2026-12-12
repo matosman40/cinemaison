@@ -308,3 +308,20 @@ button.actor{display:flex;flex-direction:column;align-items:center;justify-conte
 button.actor{width:88px;overflow-wrap:anywhere}button.actor .mut{font-size:11px}
 .search:focus-within{box-shadow:0 0 0 2px var(--accent)}.search input:focus,.search input:focus-visible{outline:0}
 #followResults:not(:empty){margin-top:10px}
+
+/* très bonnes notes IMDb (8 et plus) : repérables d'un coup d'œil */
+.score.imdb.top{box-shadow:0 0 0 2px var(--bg),0 0 0 4px #f5c518,0 0 14px #f5c518aa;font-weight:800}
+.tile.great .cover{box-shadow:inset 0 0 0 3px #f5c518}
+.tile.great .cover::after{content:"";position:absolute;inset:0;border:3px solid #f5c518;border-radius:inherit;pointer-events:none}
+.tile.great .cover .score{left:9px;bottom:9px}
+.soonRow.great,.prog.great{box-shadow:inset 0 0 0 2px #f5c518}
+.soonRow .info .score{margin:3px 0}
+.tags .score.top,.soonRow .score.top{margin:2px 4px}
+
+/* catégories */
+.cats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
+.cats button{min-height:52px;padding:0 6px;border-radius:16px;font-family:var(--display);font-weight:700;font-size:15px;background:var(--surface);color:var(--text)}
+.cats button:nth-child(1){border-bottom:3px solid var(--ok)}
+.cats button:nth-child(2){border-bottom:3px solid #c08bff}
+.cats button:nth-child(3){border-bottom:3px solid var(--bad)}
+.cats button[aria-pressed=true]{background:var(--raised)}
