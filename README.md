@@ -31,7 +31,7 @@ téléchargés chaque semaine, pour un usage personnel uniquement. Information c
 - **Recherche par thème** (Découvrir, Chercher) : dinosaures, voyage dans le temps, absurde, zombies… ou tout autre mot, pour les films et les séries ; le thème peut devenir une catégorie.
 - **Équipe** : réalisation, scénario et auteurs de l'œuvre d'origine ; pour les séries, aussi épisode par épisode (avec les invités). Chaque nom ouvre sa filmographie.
 - **Wikipédia** dans chaque fiche (français, anglais à défaut) : introduction et rubriques repliables, celles qui révèlent l'histoire sont signalées ; liens IMDb, TMDB, SensCritique, Rotten Tomatoes et Fandom.
-- **Vidéos YouTube** dans chaque fiche : lore expliqué, théories, actus. Avec une clé API YouTube gratuite (réglages) elles se lisent dans l'application ; sans clé, la recherche s'ouvre dans YouTube.
+- **Vidéos YouTube** dans chaque fiche : théories, analyses, lore expliqué, actus. Avec une clé API YouTube gratuite (réglages) elles se lisent dans l'application ; sans clé, la recherche s'ouvre dans YouTube.
 - **Bandes-annonces à venir** : films et séries attendus, classés par popularité.
 - **Musique** : compositeur, album, extraits de 30 secondes (Apple Music) et liens Spotify, Deezer, YouTube.
 - **Actus** : flux RSS d'AlloCiné et d'Écran Large, modifiables dans les réglages.

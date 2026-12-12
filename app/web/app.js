@@ -337,15 +337,24 @@ async function loadWiki(box, r, title, ticket) {
       el("a", {className: "wideLink", textContent: "Chercher sur Wikipédia", href: d.search, target: "_blank", rel: "noopener noreferrer"})])),
     section("Autres sites", el("div", {className: "tags links"}, ...d.links.map(l => out(l.name, l.url)))));
 }
-/* vidéos autour du titre : rien n'est demandé avant de toucher un sujet */
-function youtubeBlock(title, type, stage) {
-  const list = el("div"), pills = el("div", {className: "pills"});
+/* vidéos autour du titre : avec une clé elles s'affichent quand on arrive sur la rubrique (quota : 100 recherches
+   par jour), sans clé chaque sujet ouvre directement YouTube */
+const TUBE = [["theory", "Théories", "théorie"], ["analysis", "Analyses", "analyse explication"],
+  ["lore", "Lore expliqué", "lore univers expliqué"], ["news", "Actus", "actu"]];
+const tubeSearch = query => "https://www.youtube.com/results?search_query=" + encodeURIComponent(query);
+function youtubeBlock(title, type) {
+  const link = (text, query, cls) => el("a", {className: cls, textContent: text, target: "_blank", rel: "noopener noreferrer", href: tubeSearch(query)});
+  const what = type === "tv" ? "série" : "film";
+  if (!S.config.youtube_key)
+    return section("Théories et analyses", el("div", {className: "tags links"}, ...TUBE.map(([, label, words]) =>
+      link(label, `"${title}" ${what} ${words}`, ""))),
+      el("p", {className: "mut small", textContent: "Ces boutons ouvrent YouTube. Pour voir les vidéos ici, ajoute une clé YouTube gratuite dans les réglages."}));
+  const list = el("div"), stage = el("div"), pills = el("div", {className: "pills"});
   let asked = 0;
-  const open = query => el("a", {className: "wideLink", textContent: "Voir tout sur YouTube", target: "_blank", rel: "noopener noreferrer",
-    href: "https://www.youtube.com/results?search_query=" + encodeURIComponent(query)});
   async function pick(topic) {
     const ticket = ++asked;
     pills.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === topic));
+    stage.replaceChildren();
     list.replaceChildren(el("p", {className: "mut", textContent: "Recherche…"}));
     let d;
     try { d = await api("/api/youtube?" + new URLSearchParams({topic, title, type})); }
@@ -356,15 +365,20 @@ function youtubeBlock(title, type, stage) {
       tile.querySelector(".sub").textContent = [v.channel, v.date ? longDay(v.date) : ""].filter(Boolean).join(", ");
       return tile;
     });
-    list.replaceChildren(rail.length ? el("div", {className: "rail clips"}, ...rail)
-      : el("p", {className: "mut", textContent: d.key ? "Aucune vidéo trouvée." : "Ajoute une clé YouTube dans les réglages pour les voir ici."}), open(d.query));
+    list.replaceChildren(rail.length ? el("div", {className: "rail clips"}, ...rail) : el("p", {className: "mut", textContent: "Aucune vidéo trouvée."}),
+      link("Voir tout sur YouTube", d.query, "wideLink"));
   }
-  pills.append(...[["lore", "Lore expliqué"], ["theory", "Théories"], ["news", "Actus"]].map(([v, label]) => {
+  pills.append(...TUBE.map(([v, label]) => {
     const b = button(label, "", () => pick(v));
     b.dataset.v = v; b.setAttribute("aria-pressed", false);
     return b;
   }));
-  return section("Sur YouTube", pills, list);
+  const block = section("Théories et analyses", pills, stage, list);
+  const seen = new IntersectionObserver(found => {
+    if (found.some(x => x.isIntersecting)) { seen.disconnect(); if (!asked) pick("theory"); }
+  });
+  seen.observe(block);
+  return block;
 }
 function playVideo(v, stage) {
   const key = encodeURIComponent(v.key);
@@ -443,6 +457,7 @@ async function openWhere(r) {
   const facts = f ? [f.date ? f.date.slice(0, 4) : "", f.type === "tv" && f.seasons.length ? f.seasons.length + " saison(s)" : "",
     f.runtime ? (f.runtime >= 60 && f.type === "movie" ? Math.floor(f.runtime / 60) + " h " + String(f.runtime % 60).padStart(2, "0") : f.runtime + " min") : "",
     f.certificate && f.certificate !== "U" ? (/^\d+$/.test(f.certificate) ? "-" + f.certificate : f.certificate) : ""] : [dateText(r)];
+  const tube = youtubeBlock(f?.title || r.title, r.type);
   sheet(...hero(r, f),
     el("div", {className: "tags facts"}, note(f || r), ...facts.filter(Boolean).map(chip), ...(f?.genres || []).map(chip)),
     others,
@@ -451,6 +466,7 @@ async function openWhere(r) {
     videos.length ? button(videos[0].kind === "Bande-annonce" ? "Voir la bande-annonce" : "Voir la vidéo", "wide pri play",
       () => playVideo(videos[0], stage), "play") : "",
     stage,
+    button("Théories et analyses en vidéo", "wide", () => tube.scrollIntoView({block: "start", behavior: "smooth"})),
     el("p", {className: "server" + (d.server ? " yes" : ""), textContent: d.server === null ? "Serveur impossible à vérifier" : d.server ? "Déjà sur ton serveur" : "Pas trouvé sur ton serveur"}),
     f?.tagline ? el("p", {className: "tagline", textContent: f.tagline}) : "",
     el("p", {textContent: f?.summary || r.summary || "Pas de résumé disponible."}),
@@ -459,8 +475,7 @@ async function openWhere(r) {
       nothing ? el("p", {textContent: "Aucune offre référencée pour le moment."}) : "",
       r.type === "tv" ? el("p", {className: "mut", textContent: "Pour une série, l'offre peut varier selon la saison."}) : ""),
     slot,
-    wikiBox,
-    youtubeBlock(f?.title || r.title, r.type, stage),
+    tube, wikiBox,
     sound, press,
     videos.length > 1 ? section("Vidéos et extraits", el("div", {className: "rail clips"}, ...videos.map(v => videoTile(v, stage)))) : "",
     f ? seasonsBlock(f) : "",
