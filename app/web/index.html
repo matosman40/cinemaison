@@ -35,7 +35,10 @@
   <div id="asksBlock" hidden><h2>Demandes des enfants</h2><div id="asksRows"></div></div>
   <button type="button" class="wide pri" id="tonightBtn">Que regarder ce soir ?</button>
   <div id="deckBlock" hidden><h2>Reprendre</h2><div class="rail" id="deckRail"></div></div>
-  <div class="cats" id="homeCats"><button type="button" data-cat="enfants">Enfants</button><button type="button" data-cat="animes">Animés</button><button type="button" data-cat="dramas">K-dramas</button><button type="button" data-cat="indonesien">Indonésien</button></div>
+  <div class="cats" id="homeCats"></div>
+  <div id="followBlock" hidden><h2>Tes prochains rendez-vous</h2><div id="followNext"></div></div>
+  <div id="trailerBlock" hidden><h2>Bandes-annonces à venir</h2><div class="rail clips" id="trailerRail"></div></div>
+  <div id="newsBlock" hidden><h2>Actus cinéma et séries</h2><div id="newsList"></div><button type="button" class="wide" id="newsMore">Plus d'actus</button></div>
   <div id="wishBlock" hidden><h2>Ma liste</h2><div class="rail" id="wishRail"></div></div>
   <div id="greatBlock" hidden><h2>À ne pas rater</h2><p class="mut">Notés 8 et plus sur IMDb, dans tes abonnements, pas encore vus.</p><div class="rail" id="greatRail"></div></div>
   <div id="recentBlock" hidden>
@@ -57,6 +60,7 @@
   <header><h1>TV et sport</h1><button type="button" id="favManage">Favoris</button></header>
   <div class="search"><svg aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="tvQuery" enterkeyhint="search" placeholder="Film, série, équipe, réalisateur" aria-label="Chercher à la télé et à la demande"></div>
   <div class="pills" id="tvTheme"><button type="button" data-v="tonight" aria-pressed="true">Ce soir</button><button type="button" data-v="live" aria-pressed="false">En ce moment</button><button type="button" data-v="films" aria-pressed="false">Films</button><button type="button" data-v="series" aria-pressed="false">Séries</button><button type="button" data-v="replay" aria-pressed="false">Replay</button><button type="button" data-v="fav" aria-pressed="false">Mes favoris</button><button type="button" data-v="foot" aria-pressed="false">Foot</button><button type="button" data-v="rugby" aria-pressed="false">Rugby</button><button type="button" data-v="f1" aria-pressed="false">Formule 1</button><button type="button" data-v="moto" aria-pressed="false">Moto</button><button type="button" data-v="tennis" aria-pressed="false">Tennis</button><button type="button" data-v="basket" aria-pressed="false">Basket</button><button type="button" data-v="sport" aria-pressed="false">Tout le sport</button><button type="button" data-v="docs" aria-pressed="false">Documentaires</button><button type="button" data-v="jeunesse" aria-pressed="false">Jeunesse</button><button type="button" data-v="info" aria-pressed="false">Infos</button><button type="button" data-v="all" aria-pressed="false">Tout</button></div>
+  <button type="button" class="wide" id="followManage">Mes alertes : équipes, sports, thèmes</button>
   <div id="tvGuide">
     <div class="pills" id="tvDays" hidden></div>
     <div class="sortbar"><select id="tvChannel" aria-label="Chaîne"><option value="">Toutes les chaînes</option></select><span></span></div>
@@ -129,7 +133,9 @@
 
 <section id="where" class="view" hidden>
   <header><h1>Découvrir</h1></header>
-  <div class="cats" id="whereCats"><button type="button" data-cat="enfants">Enfants</button><button type="button" data-cat="animes">Animés</button><button type="button" data-cat="dramas">K-dramas</button><button type="button" data-cat="indonesien">Indonésien</button></div>
+  <div class="cats" id="whereCats"></div>
+  <button type="button" class="link" id="catEdit">Modifier les catégories</button>
+  <button type="button" class="wide" id="buyOpen">Mes achats Apple TV</button>
   <div class="seg" id="whereKind"><button type="button" data-v="foryou" aria-pressed="true">Pour moi</button><button type="button" data-v="soon" aria-pressed="false">À venir</button><button type="button" data-v="seen" aria-pressed="false">Vus</button><button type="button" data-v="all" aria-pressed="false">Chercher</button></div>
   <div id="tonightView" hidden>
     <h2>Ce soir</h2>
@@ -215,6 +221,15 @@
     <details><summary>Autres plateformes</summary>
       <input id="filter" placeholder="Filtrer : TF1, Arte…"><div class="list" id="providers"></div></details>
   </div>
+  <details class="panel"><summary>Notes Rotten Tomatoes et Metacritic</summary>
+    <p class="mut">Crée une clé gratuite sur omdbapi.com (rubrique « API Key », 1000 demandes par jour), active-la depuis l'e-mail reçu, puis colle-la ici. AlloCiné ne fournit pas ses notes : la fiche propose un lien vers sa page.</p>
+    <input type="password" name="omdb_key" placeholder="Clé OMDb" autocomplete="new-password" aria-label="Clé OMDb">
+  </details>
+  <details class="panel"><summary>Actualités et achats Apple TV</summary>
+    <label class="f">Flux d'actualités (une adresse par ligne, 6 au maximum)<textarea name="news_feeds" rows="3" spellcheck="false"></textarea></label>
+    <label class="sw">Supprimer du serveur les films achetés sur Apple TV<input type="checkbox" name="purchases_delete"></label>
+    <p class="mut">Ces films sont alors traités comme les autres : simulation, délai de grâce et protections s'appliquent. Les séries achetées ne sont jamais supprimées pour ce motif.</p>
+  </details>
   <details class="panel"><summary>JDownloader</summary>
     <p class="mut">Pour voir ses téléchargements ici : dans JDownloader, Réglages > Paramètres avancés, active « RemoteAPI: Deprecated Api Enabled », ouvre le port 3128 du conteneur, puis saisis l'adresse.</p>
     <input type="url" name="jd_url" placeholder="http://192.168.1.10:3128" aria-label="Adresse de JDownloader">

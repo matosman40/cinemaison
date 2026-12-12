@@ -19,6 +19,16 @@ Les notes viennent des [jeux de données non commerciaux d'IMDb](https://develop
 téléchargés chaque semaine, pour un usage personnel uniquement. Information courtesy of IMDb
 (https://www.imdb.com). Used with permission.
 
+## Alertes, catégories, notes, musique et actus
+
+- **Mes alertes** (onglet TV) : PSG, équipe de France de foot, XV de France, Stade Toulousain, Stade Montois, Formule 1… ou n'importe quel mot. Notification ntfy quand le direct est annoncé, le matin même et 30 minutes avant ; les rendez-vous rejoignent le calendrier. Le guide TV couvre 5 jours. On peut aussi suivre un acteur ou un réalisateur depuis sa page.
+- **Catégories sur mesure** : genres voulus et exclus, langue, âge, note, durée, année, mot-clé, abonnements seuls ou non, alerte sur les nouveautés. Les profils enfants gardent leur propre filtre, qui ne se modifie pas.
+- **Notes** : IMDb partout ; Rotten Tomatoes et Metacritic avec une clé gratuite [OMDb](https://www.omdbapi.com/apikey.aspx) ; lien vers la page AlloCiné (pas d'accès officiel à ses notes).
+- **Bandes-annonces à venir** : films et séries attendus, classés par popularité.
+- **Musique** : compositeur, album, extraits de 30 secondes (Apple Music) et liens Spotify, Deezer, YouTube.
+- **Actus** : flux RSS d'AlloCiné et d'Écran Large, modifiables dans les réglages.
+- **Achats Apple TV** : Apple ne les expose pas ; colle la liste des titres ou le CSV demandé sur privacy.apple.com. En option, les films achetés sont retirés du serveur (simulation et protections habituelles).
+
 ## Ne rien rater
 
 - **Ma liste** : « Ajouter à ma liste » sur une fiche ; la rangée de l'accueil indique où le voir.

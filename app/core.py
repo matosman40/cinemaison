@@ -25,7 +25,7 @@ BRANDS = {
     "Crunchyroll": {"crunchyroll"},
 }
 MY_PLATFORMS = ("Canal+", "Prime Video", "Apple TV+", "Paramount+", "OCS")   # pré-cochées
-SECRETS = ("plex_token", "radarr_key", "sonarr_key", "tmdb_key", "family_code", "trakt_secret")
+SECRETS = ("plex_token", "radarr_key", "sonarr_key", "tmdb_key", "family_code", "trakt_secret", "omdb_key")
 
 DEFAULTS = {
     "plex_url": "", "plex_token": "",
@@ -58,6 +58,9 @@ DEFAULTS = {
     "trakt_id": "",              # application Trakt personnelle
     "trakt_secret": "",          # anciennes applications seulement
     "trakt_clean": False,        # un film vu sur Trakt compte comme vu pour le nettoyage
+    "news_feeds": "https://www.allocine.fr/rss/news.xml\nhttps://www.ecranlarge.com/feed",
+    "purchases_delete": False,   # supprimer du serveur les films achetés sur Apple TV
+    "omdb_key": "",              # notes Rotten Tomatoes et Metacritic (omdbapi.com, gratuit)
     "jd_url": "",                # API locale de JDownloader (facultatif)
     "tv_url": "",                # programme TV au format XMLTV (vide = XML TV Fr)
     "tv_alerts": True,           # rappel avant un programme favori
@@ -676,6 +679,8 @@ class Scanner:
 
     def scan_movies(self, section, radarr):
         keep = self.protected_ids(section, 1)
+        self.bought = ({i["id"] for i in _load("purchases.json", {"items": []})["items"] if i["type"] == "movie"}
+                       if self.cfg["purchases_delete"] else set())
         for m in self.plex.paged(f"/library/sections/{section}/all", type=1, includeGuids=1):
             rk = str(m["ratingKey"])
             if rk in keep or rk in self.playing or m.get("viewOffset") or self.excluded(files_of(m)):
@@ -693,6 +698,8 @@ class Scanner:
                       or m.get("audienceRating"))
             reasons = self.reasons(m, self.on_streaming(f"/movie/{tmdb_id}", m["title"], rating)
                                    if tmdb_id else [])
+            if tmdb_id in self.bought:
+                reasons.append("Acheté sur Apple TV")
             if not reasons:
                 continue
             title = f"{m['title']} ({m.get('year', '?')})"

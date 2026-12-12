@@ -908,6 +908,76 @@ def main():
     assert status("/api/kid", headers=kid)[0] == 401, "profil supprimé = accès fermé"
     core.save_config({"family_code": ""})
 
+    # ---------- alertes, catégories, achats, actualités ----------
+    import categories, follows, news, purchases
+
+    def prog(title, sub="", cat="Football", replay=False):
+        return [0, 0, "c", title, sub, "", [cat], replay, {}]
+
+    bleus, psg = follows.PRESETS["bleus"], follows.PRESETS["psg"]
+    for p in (prog("Football", "France / Italie"), prog("Football", "Brésil - France"), prog("Équipe de France : le match")):
+        assert follows.matches(bleus, p), p
+    for p in (prog("Football", "Marseille / Lyon"), prog("France 2 - Stade 2"), prog("Football : Tour de France"),
+              prog("Rugby", "France / Irlande", "Rugby"), prog("Football", "France / Italie", replay=True),
+              prog("Football de France", cat="Magazine")):
+        assert not follows.matches(bleus, p), p
+    assert follows.matches(psg, prog("Football", "Paris-SG / OM")) and not follows.matches(psg, prog("Football", "Paris FC / Nice"))
+
+    keep = core.config()
+    noon = datetime.datetime.now().replace(hour=12, minute=0, second=0, microsecond=0)
+    start = int(noon.timestamp()) + 20 * 60
+    real_airings, sent = follows.airings, []
+    follows.airings = lambda f, limit=6: [{"title": "Football", "sub": "PSG / OM", "start": start, "channel": "Canal+"}]
+    data = {"items": [{"id": "a", "kind": "tv", "label": "PSG"}], "told": {}, "day": ""}
+    lines, told = follows.tv_news(data, noon)
+    assert len(lines["soon"]) == 1 and not lines["new"] and len(told) == 2, (lines, told)
+    assert not any(follows.tv_news({**data, "told": told}, noon)[0].values()), "une seule fois"
+    follows.airings = real_airings
+
+    made = categories.save({"name": "Braquages", "genres": ["crime", "inconnu"], "age": "12", "min": "7", "year": "2010"})
+    own = made["items"][-1]
+    assert own["genres"] == ["crime"] and own["age"] == 12 and len(made["items"]) == 5, own
+    params = categories.params(own, "movie")
+    assert params["with_genres"] == "80" and params["certification.lte"] == "12" \
+        and params["primary_release_date.gte"] == "2010-01-01", params
+    assert categories.params(categories.get("enfants"), "movie")["certification.lte"] == "10"
+    assert categories.params({**own, "genres": ["horror"]}, "tv") is None
+    categories.remove("enfants")
+    assert "enfants" not in [c["id"] for c in categories.all_of()]
+    assert categories.params(categories.get(categories.KIDS), "tv") == {"with_genres": "10762"}, "profils enfants"
+    assert len(categories.reset()["items"]) == 4
+
+    assert purchases.titles("Dune (2021)\n\nDune (2021)\nHeat") == ["Dune (2021)", "Heat"]
+    assert purchases.titles('Item Description,Price\n"Heat",3.99\n"Seven, the film",4') == ["Heat", "Seven, the film"]
+    assert purchases.parse("Dune (2021)") == ("Dune", "2021") and purchases.parse("Heat 4K") == ("Heat", "")
+
+    feed = (b"<?xml version='1.0'?><rss><channel><title>Cine - actus</title><item><title>A &amp; B</title>"
+            b"<link>https://x.fr/a</link><pubDate>Sat, 12 Dec 2026 12:00:00 +0100</pubDate>"
+            b"<enclosure url='https://x.fr/i.jpg' type='image/jpeg'/><description>&lt;p>Texte&lt;/p></description></item>"
+            b"<item><title>Piege</title><link>javascript:alert(1)</link></item></channel></rss>")
+    items = news.parse(feed)
+    assert [(i["title"], i["image"], i["summary"], i["source"]) for i in items] == [
+        ("A & B", "https://x.fr/i.jpg", "Texte", "Cine")], items
+    try:
+        news.parse(b"<!DOCTYPE x [<!ENTITY a 'b'>]><rss/>")
+        raise AssertionError("un flux avec entités doit être refusé")
+    except ValueError:
+        pass
+
+    # un film acheté sur Apple TV n'est candidat à la suppression que si le réglage est activé
+    core.save_config({"live": False, "providers": []})
+    core.run()
+    before = titles()
+    core._save("purchases.json", {"items": [{"type": "movie", "id": 102, "title": "SurCanal", "year": "2020"}]})
+    core.run()
+    assert titles() == before, "réglage désactivé : rien ne change"
+    core.save_config({"purchases_delete": True})
+    core.run()
+    bought = [i for i in core.last_scan()["items"] if "Acheté sur Apple TV" in i["reasons"]]
+    core._save("purchases.json", {"items": []})
+    core.save_config({"purchases_delete": False, "live": keep["live"], "providers": keep["providers"]})
+    assert [i["title"] for i in bought] == ["SurCanal (2020)"], bought
+
     assert status("/api/password", {"old": "secret", "new": "nouveau1"}, auth)[0] == 200
     assert status("/api/state", headers=auth)[0] == 401, "l'ancienne session doit expirer"
     print("Tous les tests passent.")

@@ -1,4 +1,5 @@
 """Fiches complètes (TMDB) : logos, vidéos, acteurs, réalisateurs, saisons, épisodes, plateformes."""
+import datetime
 from concurrent.futures import ThreadPoolExecutor
 
 import core
@@ -149,4 +150,54 @@ def person(person_id):
     return {"name": info.get("name", ""), "photo": pic(info.get("profile_path"), "h632"),
             "biography": biography, "born": info.get("birthday") or "", "place": info.get("place_of_birth") or "",
             "directed": works([x for x in credits.get("crew", []) if x.get("job") in ("Director", "Creator")]),
+            "music": works([x for x in credits.get("crew", []) if x.get("job") in ("Original Music Composer", "Music")]),
             "acted": works(credits.get("cast", []))}
+
+
+# ---------- bandes-annonces des sorties à venir ----------
+
+def trailer(cfg, kind, entry):
+    """Bande-annonce d'un titre et date de sa sortie ; None si l'un des deux manque."""
+    d = core.tmdb(cfg, f"/{kind}/{entry['id']}", language="fr-FR", append_to_response="videos",
+                  include_video_language="fr,en,null")
+    today = datetime.date.today().isoformat()
+    if kind == "movie":
+        date, label = entry.get("release_date") or "", "Au cinéma"
+    else:
+        following = d.get("next_episode_to_air") or {}
+        if following.get("episode_number") == 1:
+            date = following.get("air_date") or ""
+            number = following.get("season_number")
+            label = f"Saison {number}" if number and number > 1 else "Nouvelle série"
+        else:
+            date, label = d.get("first_air_date") or "", "Nouvelle série"
+    found = [v for v in videos(d.get("videos", {}).get("results", [])) if v["kind"] in ("Bande-annonce", "Teaser")]
+    if date <= today or not found:
+        return None
+    return {"type": kind, "id": entry["id"], "title": d.get("title") or d.get("name", ""), "date": date,
+            "year": date[:4], "label": label, "summary": d.get("overview", ""), "video": found[0],
+            "poster": pic(d.get("poster_path"), "w342")}
+
+
+def trailers():
+    cfg = setup()
+    tomorrow = str(datetime.date.today() + datetime.timedelta(1))
+    common = {"language": "fr-FR", "include_adult": "false", "sort_by": "popularity.desc"}
+    films = core.tmdb(cfg, "/discover/movie", region=cfg["region"], **common,
+                      **{"primary_release_date.gte": tomorrow, "with_release_type": "2|3"}).get("results", [])[:14]
+    new = core.tmdb(cfg, "/discover/tv", **common, **{"first_air_date.gte": tomorrow}).get("results", [])[:10]
+    back = core.tmdb(cfg, "/trending/tv/week", language="fr-FR").get("results", [])[:14]   # saisons annoncées
+    jobs = [("movie", x) for x in films] + [("tv", x) for x in {x["id"]: x for x in new + back}.values()]
+
+    def one(job):
+        try:
+            return trailer(cfg, *job)
+        except (RuntimeError, KeyError):
+            return None
+
+    with ThreadPoolExecutor(8) as pool:
+        found = [x for x in pool.map(one, jobs) if x]
+    films = [x for x in found if x["type"] == "movie"]
+    series = [x for x in found if x["type"] == "tv"]
+    mixed = [x for pair in zip(films, series) for x in pair] + films[len(series):] + series[len(films):]
+    return {"items": mixed[:20]}

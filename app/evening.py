@@ -5,6 +5,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+import categories
 import core
 import discover
 import library
@@ -59,7 +60,7 @@ def suggest(q):
         short = 0 < minutes <= 60            # moins d'une heure : plutôt un épisode
         query = {"type": "tv" if short else "movie", "sort": "imdb", "unseen": "1"}
         if kids:
-            query["cat"] = "enfants"
+            query["cat"] = categories.KIDS
         if minutes and not short:
             query["maxrun"] = str(minutes)
         return discover.discover(query)["items"][:12]

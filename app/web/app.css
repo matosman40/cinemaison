@@ -336,3 +336,27 @@ button.actor{width:88px;overflow-wrap:anywhere}button.actor .mut{font-size:11px}
 .ask .mini img{width:100%;height:100%;object-fit:cover}
 .ask .duo{margin:6px 0 0}
 #kidIdeas .tile>button:last-child{width:100%;margin-top:6px;min-height:38px;font-size:14px}
+
+.choices{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 12px}
+.choices button{width:auto;min-height:40px;padding:0 14px;font-size:14px;border-radius:99px;background:var(--surface);font-weight:500}
+.choices button[aria-pressed=true]{background:var(--accent);color:var(--on-accent);font-weight:700}
+a.tag.out{display:inline-flex;align-items:center;min-height:36px;padding:0 14px;color:var(--text);text-decoration:underline;text-underline-offset:3px}
+.album{display:flex;gap:12px;align-items:center;margin:10px 0}
+.album img{width:76px;height:76px;border-radius:12px;flex:none}
+.album div{min-width:0}
+.track{display:flex;align-items:center;gap:10px;width:100%;min-height:52px;padding:6px 4px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;color:var(--text);text-align:left;font-weight:400}
+.track .num{flex:0 0 22px;color:var(--mut);font-size:13px}
+.track .info{display:flex;flex-direction:column;flex:1;min-width:0;font-size:13px;color:var(--mut)}
+.track .info b{font-size:14px;color:var(--text)}
+.track .len{font-size:13px;color:var(--mut)}
+.track svg{width:18px;height:18px;flex:none}
+.track.on{color:var(--accent)}.track.on .info b,.track.on .num{color:var(--accent)}
+.newsRow{display:flex;gap:12px;align-items:flex-start;padding:10px 0;color:var(--text);text-decoration:none;border-bottom:1px solid var(--line)}
+.newsRow .mini{flex:0 0 96px;height:64px;border-radius:10px;overflow:hidden;background:var(--raised);display:flex;align-items:center;justify-content:center}
+.newsRow img{width:100%;height:100%;object-fit:cover}
+.newsRow .info{display:flex;flex-direction:column;gap:3px;min-width:0;font-size:12px;color:var(--mut)}
+.newsRow .info b{font-size:14px;line-height:1.3;color:var(--text)}
+.small{font-size:13px}
+#catEdit{margin:4px 0}
+#newsBlock,#trailerBlock,#followBlock{margin-top:22px}
+.cats button{border-bottom-width:3px;border-bottom-style:solid}

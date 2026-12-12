@@ -13,15 +13,21 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 import urllib.request
 
 import cache
+import categories
 import core
 import discover
 import evening
+import follows
 import foryou
 import household
 import history
 import kids
 import library
 import media
+import music
+import news
+import purchases
+import ratings
 import trakt
 import upcoming
 import wish
@@ -38,7 +44,8 @@ PUBLIC = {"/icon.png": "image/png", "/manifest.json": "application/manifest+json
           "/app.css": "text/css", "/app.js": "text/javascript", "/font.woff2": "font/woff2"}
 # aucune ressource externe en dehors des images
 CSP = ("default-src 'self'; img-src 'self' https: data:; object-src 'none'; "
-       "base-uri 'none'; frame-src https://www.youtube-nocookie.com; form-action 'self'; frame-ancestors 'none'")
+       "base-uri 'none'; frame-src https://www.youtube-nocookie.com; "
+       "media-src https://*.itunes.apple.com; form-action 'self'; frame-ancestors 'none'")
 # nom propre à l'application : les cookies sont partagés par tous les ports du serveur
 COOKIE = "pn_session"
 login_lock = threading.Lock()      # un seul essai de mot de passe à la fois
@@ -126,7 +133,7 @@ def scheduled_scan(cfg):
 
 
 def tick():
-    for task in (household.record_disks, core.monthly_report, tv.alerts, upcoming.alerts, wish.alerts, lambda _: trakt.sync_due(), scheduled_scan):
+    for task in (household.record_disks, core.monthly_report, tv.alerts, upcoming.alerts, wish.alerts, follows.alerts, lambda _: trakt.sync_due(), scheduled_scan):
         try:
             task(core.config())
         except Exception as e:                # une tâche en panne ne bloque pas les autres
@@ -323,6 +330,21 @@ class Handler(BaseHTTPRequestHandler):
                 name = 'attachment; filename="plexnettoyeur-sauvegarde.json"'
                 self.reply(200, json.dumps(household.backup(), ensure_ascii=False).encode(), "application/json",
                            [("Content-Disposition", name)])
+            elif url.path == "/api/follows":
+                self.reply(200, follows.listing())
+            elif url.path == "/api/categories":
+                self.reply(200, categories.overview())
+            elif url.path == "/api/ratings":
+                self.reply(200, ratings.of(q.get("type"), q.get("id", "0"), q.get("title", "")))
+            elif url.path == "/api/trailers":
+                self.reply(200, cache.get("trailers", 6 * 3600, media.trailers))
+            elif url.path == "/api/music":
+                kind, number = q.get("type"), int(q.get("id", "0"))
+                self.reply(200, cache.get(f"music:{kind}:{number}", 86400, lambda: music.of(kind, number)))
+            elif url.path == "/api/news":
+                self.reply(200, cache.get("news", 1800, news.latest))
+            elif url.path == "/api/purchases":
+                self.reply(200, purchases.listing())
             elif url.path == "/api/sagas":
                 self.reply(200, library.sagas())
             elif url.path == "/api/radarr-options":
@@ -490,6 +512,18 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, kids.add(body, taken))
             elif self.path == "/api/kids/answer":
                 self.reply(200, kids.answer(str(body.get("id", "")), bool(body.get("yes"))))
+            elif self.path == "/api/follows":
+                if body.get("remove"):
+                    return self.reply(200, follows.remove(str(body["remove"])))
+                self.reply(200, follows.add(body))
+            elif self.path == "/api/categories":
+                if body.get("remove"):
+                    return self.reply(200, categories.remove(str(body["remove"])))
+                self.reply(200, categories.reset() if body.get("reset") else categories.save(body))
+            elif self.path == "/api/purchases":
+                if body.get("remove"):
+                    return self.reply(200, purchases.remove(body.get("type"), body["remove"]))
+                self.reply(200, purchases.add(body.get("text", ""), body.get("shop") or "Apple TV"))
             elif self.path == "/api/follow":
                 self.reply(200, upcoming.follow(body.get("type"), body.get("id", 0), bool(body.get("on"))))
             elif self.path == "/api/seen":

@@ -4,6 +4,7 @@ import re
 import secrets
 import time
 
+import categories
 import core
 import discover
 import household
@@ -105,7 +106,7 @@ def ideas(age):
         return []
     out = []
     for kind in ("movie", "tv"):
-        query = {"type": kind, "cat": "enfants", "sort": "popular", "all": "1", "hide": "1",
+        query = {"type": kind, "cat": categories.KIDS, "sort": "popular", "all": "1", "hide": "1",
                  "age": "10" if age >= 10 else "U"}
         out += discover.discover(query)["items"][:12]
     return [{k: c[k] for k in ("type", "id", "title", "year", "poster", "summary")} for c in out if not c["owned"]]

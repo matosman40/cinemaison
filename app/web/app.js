@@ -300,7 +300,7 @@ async function openWhere(r) {
     el("p", {textContent: r.summary}), el("p", {className: "mut", textContent: "Chargement de la fiche…"}));
   $("#sheet").scrollTop = 0;
   const later = api(`/api/dates?type=${r.type}&id=${r.id}`).catch(() => null);
-  const slot = el("div"), follow = el("div"), stage = el("div");
+  const slot = el("div"), follow = el("div"), stage = el("div"), others = el("div", {className: "tags facts"}), sound = el("div");
   const [w, t] = await Promise.allSettled([api(`/api/where?type=${r.type}&id=${r.id}`), api(`/api/title?type=${r.type}&id=${r.id}`)]);
   if (!$("#sheet").open || ticket !== whereTicket) return;
   if (w.status === "rejected") return sheet(...hero(r), el("p", {textContent: w.reason.message}), el("p", {textContent: r.summary}));
@@ -315,6 +315,8 @@ async function openWhere(r) {
     f.certificate && f.certificate !== "U" ? (/^\d+$/.test(f.certificate) ? "-" + f.certificate : f.certificate) : ""] : [dateText(r)];
   sheet(...hero(r, f),
     el("div", {className: "tags facts"}, note(f || r), ...facts.filter(Boolean).map(chip), ...(f?.genres || []).map(chip)),
+    others,
+    f?.bought ? el("p", {className: "server yes", textContent: "Tu l'as acheté sur Apple TV"}) : "",
     wishButton({...r, ...(f ? {title: f.title, year: f.year, poster: f.poster} : {})}, !!f?.wished),
     videos.length ? button(videos[0].kind === "Bande-annonce" ? "Voir la bande-annonce" : "Voir la vidéo", "wide pri play",
       () => playVideo(videos[0], stage), "play") : "",
@@ -327,6 +329,7 @@ async function openWhere(r) {
       nothing ? el("p", {textContent: "Aucune offre référencée pour le moment."}) : "",
       r.type === "tv" ? el("p", {className: "mut", textContent: "Pour une série, l'offre peut varier selon la saison."}) : ""),
     slot,
+    sound,
     videos.length > 1 ? section("Vidéos et extraits", el("div", {className: "rail clips"}, ...videos.map(v => videoTile(v, stage)))) : "",
     f ? seasonsBlock(f) : "",
     f?.directors.length ? section(f.type === "tv" ? "Création" : "Réalisation", el("div", {className: "cast"}, ...f.directors.map(x => face(x)))) : "",
@@ -339,6 +342,8 @@ async function openWhere(r) {
     r.type === "tv" && d.server === false && S.config.sonarr_url ? sonarrButton(r) : "",
     follow, seenButton(r));
   $("#sheet").scrollTop = 0;
+  loadRatings(others, {...r, title: f?.title || r.title}, ticket);
+  loadMusic(sound, r, ticket);
   if (r.type === "movie" && d.server) api(`/api/playable?type=movie&id=${r.id}`).then(x => {
     if (!x.rk || ticket !== whereTicket) return;
     const langs = [x.audio.length ? "Audio : " + x.audio.join(", ") : "", x.subs.length ? "Sous-titres : " + x.subs.join(", ") : ""].filter(Boolean);
@@ -361,8 +366,13 @@ async function openPerson(p) {
   bio.onclick = () => bio.classList.toggle("full");
   const block = (title, list) => list.length ? section(`${title} (${list.length})`, el("div", {className: "grid"}, ...list.map(tile))) : "";
   const blocks = [block("Réalisation", d.directed), block("À l'écran", d.acted)];
+  if (d.music?.length > Math.max(d.directed.length, d.acted.length)) blocks.unshift(block("Musique", d.music));
+  else blocks.push(block("Musique", d.music || []));
   if (d.acted.length > d.directed.length * 2) blocks.reverse();
-  sheet(el("div", {className: "gap"}), head, d.biography ? bio : "", ...blocks);
+  const follow = button("Suivre : être alerté de ses nouveautés", "wide", guard(async () => {
+    await api("/api/follows", {person: p.id, name: d.name}); follow.disabled = true; follow.textContent = "Suivi"; loadFollows();
+  }));
+  sheet(el("div", {className: "gap"}), head, follow, d.biography ? bio : "", ...blocks);
 }
 async function loadPeople(query, box, current) {
   let d;
@@ -428,21 +438,26 @@ document.querySelectorAll("#whereKind button").forEach(b => b.onclick = () => {
 });
 
 /* ---------- catégories ---------- */
-const CATS = {enfants: ["Pour les enfants", "Films familiaux jusqu'à 10 ans et séries jeunesse. Vérifie l'âge sur la fiche."],
-  animes: ["Animés", "Animation japonaise, films et séries."],
-  dramas: ["Dramas", "Les K-dramas d'abord ; choisis un autre pays si tu veux."],
-  indonesien: ["Indonésien", "Films et séries tournés en indonésien."]};
+let catInfo = {items: [], genres: [], languages: [], ages: []};
+const catSpec = id => catInfo.items.find(c => c.id === id);
+const about = c => [c.genres.map(g => catInfo.genres.find(x => x.key === g)?.name).join(", "),
+  c.language ? catInfo.languages.find(x => x.key === c.language)?.name : "", c.age ? `jusqu'à ${c.age} ans (films)` : "",
+  c.min ? `IMDb ${c.min} et plus` : "", c.year ? `depuis ${c.year}` : "", c.maxrun ? `${c.maxrun} min maxi (films)` : "",
+  c.keyword ? "mot-clé " + c.keyword.name : ""].filter(Boolean).join(", ");
 let cat = "", catLang = "ko", catKind = "movie", catSort = "imdb", catPage = 1, catTicket = 0;
 function segmentCat(value) {
   document.querySelectorAll("#whereCats button").forEach(b => b.setAttribute("aria-pressed", b.dataset.cat === value));
 }
 function openCategory(name) {
+  const spec = catSpec(name);
+  if (!spec) return;
   cat = name; catKind = name === "dramas" ? "tv" : "movie";
+  $("#catMine").checked = spec.mine;
   open_("where");
   whereKind = "cat"; segment($("#whereKind"), whereKind); segmentCat(name);
   for (const id of ["forYou", "soon", "history", "whereAll", "tonightView"]) $("#" + id).hidden = true;
   $("#catView").hidden = false;
-  [$("#catTitle").textContent, $("#catAbout").textContent] = CATS[name];
+  $("#catTitle").textContent = spec.name; $("#catAbout").textContent = about(spec);
   segment($("#catKind"), catKind);
   $("#catLang").hidden = name !== "dramas"; segment($("#catLang"), catLang);
   loadCategory();
@@ -461,7 +476,251 @@ async function loadCategory(more) {
   else $("#catGrid").replaceChildren(...(tiles.length ? tiles : [empty("Rien trouvé avec ce choix.")]));
   $("#catMore").hidden = !d.more;
 }
-document.querySelectorAll("#homeCats button, #whereCats button").forEach(b => b.onclick = () => openCategory(b.dataset.cat));
+const CAT_COLORS = ["var(--ok)", "#c08bff", "var(--bad)", "var(--accent)", "#4cc3ff", "#ff8fc7"];
+function drawCats(d) {
+  catInfo = d;
+  for (const id of ["#homeCats", "#whereCats"]) $(id).replaceChildren(...d.items.map((c, n) => {
+    const b = button(c.name, "", () => openCategory(c.id));
+    b.dataset.cat = c.id; b.ariaPressed = c.id === cat && id === "#whereCats";
+    b.style.borderBottomColor = CAT_COLORS[n % CAT_COLORS.length];
+    return b;
+  }));
+}
+async function loadCats() {
+  try { drawCats(await api("/api/categories")); } catch { /* les boutons reviendront à la prochaine visite */ }
+}
+function choices(values, chosen, label) {          // pastilles à cocher
+  const set = new Set(chosen);
+  const box = el("div", {className: "choices", role: "group", ariaLabel: label}, ...values.map(v => {
+    const b = button(v.name, "", () => { set.has(v.key) ? set.delete(v.key) : set.add(v.key); b.ariaPressed = set.has(v.key); });
+    b.ariaPressed = set.has(v.key);
+    return b;
+  }));
+  return {box, set};
+}
+const field = (label, control) => el("label", {className: "f"}, label, control);
+const select = (values, value) => {
+  const s = el("select", {}, ...values.map(([v, t]) => el("option", {value: v, textContent: t})));
+  s.value = String(value);
+  return s;
+};
+function editCategory(c) {
+  const name = el("input", {value: c?.name || "", maxLength: 24});
+  const genres = choices(catInfo.genres, c?.genres || [], "Genres voulus"), without = choices(catInfo.genres, c?.without || [], "Genres exclus");
+  const language = select(catInfo.languages.map(l => [l.key, l.name]), c?.language || "");
+  const age = select(catInfo.ages.map(a => [a, a ? `${a} ans maximum` : "Tous les âges"]), c?.age || 0);
+  const min = select([0, 5, 6, 7, 8].map(n => [n, n ? `IMDb ${n} et plus` : "Toutes les notes"]), c?.min || 0);
+  const maxrun = select([0, 90, 105, 135].map(n => [n, n ? `${n} min maximum` : "Toutes les durées"]), c?.maxrun || 0);
+  const year = el("input", {type: "number", inputMode: "numeric", min: 1900, max: 2100, value: c?.year || "", placeholder: "Toutes"});
+  const word = el("input", {value: c?.keyword?.name || "", maxLength: 40, placeholder: "En anglais : heist, zombie, christmas"});
+  const mine = el("input", {type: "checkbox", checked: !!c?.mine}), alert = el("input", {type: "checkbox", checked: !!c?.alert});
+  sheet(el("div", {className: "gap"}), el("h2", {textContent: c ? "Modifier la catégorie" : "Nouvelle catégorie"}),
+    field("Nom", name), el("h4", {textContent: "Genres voulus"}), genres.box, el("h4", {textContent: "Genres exclus"}), without.box,
+    field("Langue d'origine", language), field("Âge (films)", age), field("Note", min), field("Durée (films)", maxrun),
+    field("Sortis depuis l'année", year), field("Mot-clé", word),
+    el("label", {className: "sw"}, "Seulement dans mes abonnements", mine),
+    el("label", {className: "sw"}, "M'alerter des nouveautés", alert),
+    button("Enregistrer", "wide pri", guard(async () => {
+      drawCats(await api("/api/categories", {id: c?.id, name: name.value, genres: [...genres.set], without: [...without.set],
+        language: language.value, age: age.value, min: min.value, maxrun: maxrun.value, year: year.value,
+        keyword: word.value, mine: mine.checked, alert: alert.checked}));
+      closeSheet(); toast("Catégorie enregistrée");
+    })));
+  $("#sheet").scrollTop = 0;
+}
+function categorySheet() {
+  sheet(el("div", {className: "gap"}), el("h2", {textContent: "Mes catégories"}),
+    ...catInfo.items.map(c => el("div", {className: "version"}, el("p", {}, el("b", {textContent: c.name})),
+      el("p", {className: "mut", textContent: about(c) || "Tous les titres"}),
+      el("div", {className: "duo"}, button("Modifier", "", () => editCategory(c)),
+        button("Supprimer", "bad", guard(async () => {
+          if (!confirm(`Supprimer la catégorie « ${c.name} » ?`)) return;
+          drawCats(await api("/api/categories", {remove: c.id})); categorySheet();
+        }))))),
+    button("Nouvelle catégorie", "wide pri", () => editCategory()),
+    button("Rétablir les catégories d'origine", "wide", guard(async () => {
+      if (!confirm("Remplacer tes catégories par celles d'origine ?")) return;
+      drawCats(await api("/api/categories", {reset: true})); categorySheet();
+    })));
+  $("#sheet").scrollTop = 0;
+}
+$("#catEdit").onclick = categorySheet;
+
+/* ---------- mes alertes ---------- */
+const nextLine = a => `${a.title}${a.sub ? " " + a.sub : ""}`;
+const nextWhen = a => `${a.live ? "En ce moment" : weekday(a.start) + " à " + hour(a.start)}, ${a.channel}`;
+function matchRow(label, a) {
+  const b = el("button", {type: "button", className: "soonRow"}, el("span", {className: "info"},
+    el("span", {className: "tag", textContent: label}), el("b", {textContent: nextLine(a)}), el("span", {textContent: nextWhen(a)})));
+  b.onclick = () => tvSheet(a);
+  return b;
+}
+function drawFollowNext(d) {
+  const next = d.items.flatMap(f => f.next.slice(0, 2).map(a => [f.label, a])).sort((x, y) => x[1].start - y[1].start);
+  const seen = new Set(), unique = next.filter(([, a]) => !seen.has(a.start + a.channel) && seen.add(a.start + a.channel));
+  $("#followBlock").hidden = !unique.length;
+  $("#followNext").replaceChildren(...unique.slice(0, 4).map(([label, a]) => matchRow(label, a)));
+}
+async function loadFollows() {
+  try { drawFollowNext(await api("/api/follows")); } catch { $("#followBlock").hidden = true; }
+}
+async function followSheet(known) {
+  const ticket = ++whereTicket;
+  if (!known) sheet(el("div", {className: "gap"}), el("p", {className: "mut", textContent: "Lecture du programme…"}));
+  let d = known;
+  try { d = d || await api("/api/follows"); }
+  catch (e) { return sheet(el("div", {className: "gap"}), el("p", {textContent: e.message})); }
+  if (!$("#sheet").open || ticket !== whereTicket) return;
+  drawFollowNext(d);
+  const send = body => guard(async () => { await followSheet(await api("/api/follows", body)); });
+  const word = el("input", {maxLength: 60, placeholder: "Équipe, joueur, émission, thème"});
+  const sport = select([["", "Tous les programmes"], ["foot", "Football"], ["rugby", "Rugby"], ["f1", "Formule 1"],
+    ["moto", "Moto"], ["tennis", "Tennis"], ["basket", "Basket"]], "");
+  const top = $("#sheet").scrollTop;
+  sheet(el("div", {className: "gap"}), el("h2", {textContent: "Mes alertes"}),
+    el("p", {className: "mut", textContent: "Notification quand c'est annoncé au programme, le matin même et 30 minutes avant (adresse ntfy à saisir dans les réglages). Le programme couvre 5 jours."}),
+    ...d.items.map(f => el("div", {className: "version"}, el("p", {}, el("b", {textContent: f.label})),
+      ...(f.kind === "person" ? [el("p", {className: "mut", textContent: "Ses nouveaux films et séries"})]
+        : f.next.length ? f.next.slice(0, 3).map(a => el("p", {className: "when", textContent: `${nextLine(a)} : ${nextWhen(a)}`}))
+          : [el("p", {className: "mut", textContent: "Rien au programme pour le moment."})]),
+      button("Ne plus suivre", "wide", send({remove: f.id})))),
+    el("h3", {textContent: "Suivre en un geste"}),
+    el("div", {className: "choices"}, ...d.presets.map(p => button(p.label, "", send({preset: p.key})))),
+    el("h3", {textContent: "Autre chose"}), field("Mot à repérer", word), field("Dans", sport),
+    button("Suivre", "wide pri", guard(async () => {
+      await followSheet(await api("/api/follows", {word: word.value, sport: sport.value})); toast("Alerte ajoutée");
+    })),
+    el("p", {className: "mut", textContent: "Pour un acteur ou un réalisateur, ouvre sa page puis « Suivre »."}),
+    el("a", {className: "wideLink", href: "/api/calendar.ics", download: "rendez-vous.ics", textContent: "Ajouter au calendrier du téléphone"}));
+  $("#sheet").scrollTop = known ? top : 0;
+}
+$("#followManage").onclick = () => followSheet();
+
+/* ---------- bandes-annonces à venir ---------- */
+async function loadTrailers() {
+  let d;
+  try { d = await api("/api/trailers"); } catch { return void ($("#trailerBlock").hidden = true); }
+  $("#trailerBlock").hidden = !d.items.length;
+  $("#trailerRail").replaceChildren(...d.items.map(t => {
+    const date = `${t.label} le ${dateText(t)}`;
+    const b = el("button", {type: "button", className: "clip"},
+      el("span", {className: "thumbv"}, picture(`https://i.ytimg.com/vi/${encodeURIComponent(t.video.key)}/mqdefault.jpg`, "", ""), icon("play")),
+      el("span", {className: "name", textContent: t.title}), el("span", {className: "sub", textContent: date}));
+    b.onclick = () => {
+      ++whereTicket;
+      const stage = el("div");
+      sheet(el("div", {className: "gap"}), el("h2", {textContent: t.title}), el("p", {className: "mut", textContent: date}), stage,
+        el("p", {textContent: t.summary}), button("Voir la fiche complète", "wide pri", () => openWhere(t)), wishButton(t, false));
+      playVideo(t.video, stage);
+      $("#sheet").scrollTop = 0;
+    };
+    return b;
+  }));
+}
+
+/* ---------- notes, musique ---------- */
+async function loadRatings(box, r, ticket) {
+  let d;
+  try { d = await api("/api/ratings?" + new URLSearchParams({type: r.type, id: r.id, title: r.title})); } catch { return; }
+  if (ticket !== whereTicket) return;
+  box.replaceChildren(d.rt ? chip(`Rotten Tomatoes ${d.rt} %`) : "", d.meta ? chip(`Metacritic ${d.meta}/100`) : "",
+    el("a", {className: "tag out", textContent: "Voir sur AlloCiné", href: d.allocine, target: "_blank", rel: "noopener noreferrer"}),
+    d.error ? el("p", {className: "mut small", textContent: d.error}) : "");
+}
+const player = new Audio();
+let playing = null;
+function stopMusic() {
+  player.pause();
+  if (playing) playing.classList.remove("on");
+  playing = null;
+}
+player.onended = stopMusic;
+$("#sheet").addEventListener("close", stopMusic);
+function trackRow(t, n) {
+  const length = t.seconds ? `${Math.floor(t.seconds / 60)}:${String(t.seconds % 60).padStart(2, "0")}` : "";
+  const b = el("button", {type: "button", className: "track", disabled: !t.preview},
+    el("span", {className: "num", textContent: n + 1}), el("span", {className: "info"}, el("b", {textContent: t.name}),
+      el("span", {textContent: t.artist})), el("span", {className: "len", textContent: length}), t.preview ? icon("play") : "");
+  b.onclick = () => {
+    if (playing === b) return stopMusic();
+    stopMusic(); playing = b; b.classList.add("on");
+    player.src = t.preview; player.play().catch(() => { stopMusic(); toast("Lecture impossible"); });
+  };
+  return b;
+}
+async function loadMusic(box, r, ticket) {
+  stopMusic();
+  let d;
+  try { d = await api(`/api/music?type=${r.type}&id=${r.id}`); } catch { return; }
+  if (ticket !== whereTicket) return;
+  const links = el("div", {className: "tags facts"}, ...d.links.map(([name, href]) =>
+    el("a", {className: "tag out", textContent: name, href, target: "_blank", rel: "noopener noreferrer"})));
+  const rest = el("div", {hidden: true}, ...d.tracks.slice(6).map((t, n) => trackRow(t, n + 6)));
+  const more = d.tracks.length > 6 ? button(`Voir les ${d.tracks.length} titres`, "wide", () => { rest.hidden = false; more.remove(); }) : "";
+  box.replaceChildren(section("Musique",
+    d.composers.length ? el("div", {className: "cast"}, ...d.composers.map(c => face(c, "Compositeur"))) : "",
+    d.album ? el("div", {className: "album"}, picture(d.album.cover, "", icon("film")),
+      el("div", {}, el("b", {textContent: d.album.name}), el("p", {className: "mut", textContent: d.album.artist}))) : "",
+    ...d.tracks.slice(0, 6).map(trackRow), rest, more,
+    d.tracks.length ? el("p", {className: "mut", textContent: "Extraits de 30 secondes fournis par Apple Music."})
+      : el("p", {className: "mut", textContent: d.failed ? "Apple Music ne répond pas pour le moment." : "Pas d'album trouvé : cherche avec les liens ci-dessous."}),
+    links));
+}
+
+/* ---------- actualités ---------- */
+let newsData = [];
+const ago = t => {
+  const h = Math.floor((Date.now() / 1000 - t) / 3600);
+  return !t ? "" : h < 1 ? "à l'instant" : h < 24 ? `il y a ${h} h` : h < 48 ? "hier" : `il y a ${Math.floor(h / 24)} jours`;
+};
+const newsRow = x => el("a", {className: "newsRow", href: x.url, target: "_blank", rel: "noopener noreferrer"},
+  el("span", {className: "mini"}, picture(x.image, "", icon("film"))),
+  el("span", {className: "info"}, el("b", {textContent: x.title}), el("span", {textContent: [x.source, ago(x.time)].filter(Boolean).join(", ")})));
+async function loadNews() {
+  let d;
+  try { d = await api("/api/news"); } catch { return void ($("#newsBlock").hidden = true); }
+  newsData = d.items;
+  $("#newsBlock").hidden = !d.items.length;
+  $("#newsList").replaceChildren(...d.items.slice(0, 4).map(newsRow));
+}
+$("#newsMore").onclick = () => {
+  ++whereTicket;
+  sheet(el("div", {className: "gap"}), el("h2", {textContent: "Actus cinéma et séries"}),
+    ...newsData.map(x => el("div", {}, newsRow(x), el("p", {className: "mut small", textContent: x.summary}))));
+  $("#sheet").scrollTop = 0;
+};
+
+/* ---------- achats Apple TV ---------- */
+async function buySheet(result) {
+  const ticket = ++whereTicket;
+  let d = result;
+  try { d = d || await api("/api/purchases"); } catch (e) { return toast(e.message); }
+  if (ticket !== whereTicket) return;
+  const list = el("textarea", {rows: 6, placeholder: "Un titre par ligne, par exemple :\nDune (2021)\nOppenheimer", ariaLabel: "Liste de mes achats", value: result?.left?.join("\n") || ""});
+  const file = el("input", {type: "file", accept: ".csv,.txt,text/csv,text/plain", ariaLabel: "Fichier CSV d'Apple"});
+  file.onchange = guard(async () => { if (file.files[0]) list.value = (await file.files[0].text()).slice(0, 200000); });
+  const send = button("Ajouter à mes achats", "wide pri", guard(async () => {
+    send.disabled = true; send.textContent = "Recherche des titres…";
+    try {
+      const r = await api("/api/purchases", {text: list.value});
+      toast(`${r.added} titre(s) reconnu(s)`); buySheet(r);
+    } finally { send.disabled = false; send.textContent = "Ajouter à mes achats"; }
+  }));
+  sheet(el("div", {className: "gap"}), el("h2", {textContent: "Mes achats Apple TV"}),
+    el("p", {className: "mut", textContent: "Apple ne permet pas de lire tes achats automatiquement. Colle leurs titres ci-dessous, ou choisis le fichier CSV reçu après une demande sur privacy.apple.com (Apple Media Services)."}),
+    list, file, send,
+    result?.missed?.length ? el("p", {textContent: "Non reconnus : " + result.missed.slice(0, 20).join(", ")}) : "",
+    result?.left?.length ? el("p", {textContent: `${result.left.length} lignes restent dans la zone : relance l'ajout.`}) : "",
+    d.items.length ? el("h3", {textContent: `${d.items.length} achat(s) enregistré(s)`}) : "",
+    ...d.items.map(i => el("div", {className: "version"},
+      el("p", {}, el("b", {textContent: i.title}), ` ${i.year}`, i.owned ? " (aussi sur ton serveur)" : ""),
+      i.line && i.line !== i.title ? el("p", {className: "mut", textContent: "Ligne d'origine : " + i.line}) : "",
+      el("div", {className: "duo"}, button("Voir la fiche", "", () => openWhere(i)),
+        button("Retirer", "bad", guard(async () => buySheet(await api("/api/purchases", {type: i.type, remove: i.id}))))))));
+  if (!result) $("#sheet").scrollTop = 0;
+}
+$("#buyOpen").onclick = () => buySheet();
+
 document.querySelectorAll("#catKind button").forEach(b => b.onclick = () => { catKind = b.dataset.v; segment($("#catKind"), catKind); loadCategory(); });
 document.querySelectorAll("#catLang button").forEach(b => b.onclick = () => { catLang = b.dataset.v; segment($("#catLang"), catLang); loadCategory(); });
 document.querySelectorAll("#catSort button").forEach(b => b.onclick = () => { catSort = b.dataset.v; segment($("#catSort"), catSort); loadCategory(); });
@@ -632,7 +891,7 @@ function tile(r) {
   const b = el("button", {type: "button", className: "tile" + (great(r) ? " great" : "")},
     el("div", {className: "cover"}, picture(r.poster, "", icon(r.type === "movie" ? "film" : "tv")), note(r),
       r.owned ? el("span", {className: "owned", title: "Sur ton serveur"}, icon("library")) : "",
-      r.seen ? el("span", {className: "seen", textContent: "Vu"}) : ""),
+      r.seen ? el("span", {className: "seen", textContent: "Vu"}) : r.bought ? el("span", {className: "seen", textContent: "Acheté"}) : ""),
     el("span", {className: "name", textContent: r.title}), r.sub ? el("span", {className: "sub", textContent: r.sub}) : "");
   b.onclick = () => r.id ? openWhere(r)          // sans identifiant TMDB, seulement ce que Plex sait
     : sheet(el("div", {className: "gap"}), el("h2", {textContent: r.title}), el("p", {textContent: r.summary || "Pas de fiche détaillée pour ce titre."}));
@@ -1417,6 +1676,10 @@ async function loadHome() {
   loadKids();
   loadDeck();
   loadWish();
+  loadCats();
+  loadFollows();
+  loadTrailers();
+  loadNews();
   const key = period + source, known = releaseCache.get(key);
   if (known) drawHome(known);
   else {

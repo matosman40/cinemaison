@@ -9,7 +9,8 @@ import library
 
 # tout ce qui a été saisi ou retenu ; le mot de passe (auth.json) n'en fait pas partie
 FILES = ("config.json", "protected.json", "seen.json", "agenda.json", "tvfav.json", "wish.json", "trakt.json",
-         "watched.json", "kids.json")
+         "watched.json", "kids.json",
+         "categories.json", "follows.json", "purchases.json")
 
 
 def sonarr_add(tmdb_id, mode="all"):

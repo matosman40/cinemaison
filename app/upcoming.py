@@ -260,6 +260,13 @@ def ics():
                   f"DTSTART;VALUE=DATE:{day:%Y%m%d}",
                   f"DTEND;VALUE=DATE:{day + datetime.timedelta(days=1):%Y%m%d}",
                   "SUMMARY:" + text(f"{item['title']} : {what} ({country})"), "END:VEVENT"]
+    import follows                      # les matchs suivis, avec leur heure
+    for follow in follows.store()["items"]:
+        for a in follows.airings(follow) if follow["kind"] == "tv" else []:
+            start, stop = (time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(a[k])) for k in ("start", "stop"))
+            lines += ["BEGIN:VEVENT", f"UID:{follow['id']}-{a['start']}@plexnettoyeur", f"DTSTAMP:{stamp}",
+                      f"DTSTART:{start}", f"DTEND:{stop}",
+                      "SUMMARY:" + text(f"{a['title']} {a['sub']}".strip() + f" ({a['channel']})"), "END:VEVENT"]
     return "\r\n".join(lines + ["END:VCALENDAR", ""])
 
 

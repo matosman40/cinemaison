@@ -9,7 +9,9 @@ import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
+import categories
 import core
+import purchases
 
 # fichier officiel d'IMDb, réservé à un usage personnel et non commercial
 IMDB_URL = os.environ.get("IMDB_URL", "https://datasets.imdbws.com/title.ratings.tsv.gz")
@@ -113,19 +115,6 @@ def genres(kind):
     return core.tmdb(cfg, f"/genre/{kind}/list", language="fr-FR").get("genres", [])
 
 
-# catégories : filtres TMDB pour les films et pour les séries
-CATEGORIES = {
-    "indonesien": {"movie": {"with_original_language": "id"}, "tv": {"with_original_language": "id"}},
-    "enfants": {"movie": {"with_genres": "10751", "without_genres": "27,53", "certification_country": "FR",
-                          "certification.lte": "10"},
-                "tv": {"with_genres": "10762"}},
-    "animes": {"movie": {"with_genres": "16", "with_original_language": "ja"},
-               "tv": {"with_genres": "16", "with_original_language": "ja"}},
-    "dramas": {"movie": {"with_genres": "18", "without_genres": "16", "with_original_language": "ko"},
-               "tv": {"with_genres": "18", "without_genres": "16,10766", "with_original_language": "ko"}},
-}
-
-
 DRAMA_LANGUAGES = {"ko": "ko", "ja": "ja", "zh": "zh|cn", "th": "th", "asie": "ko|ja|zh|cn|th|id"}
 
 
@@ -136,10 +125,15 @@ def discover(q):
     kind = "tv" if q.get("type") == "tv" else "movie"
     sort = q.get("sort") if q.get("sort") in ("imdb", "date", "popular") else "imdb"
     page = max(1, int(q.get("page") or 1))
-    category = CATEGORIES.get(q.get("cat"), {}).get(kind, {})
-    if q.get("cat") == "dramas":          # la Corée par défaut, les autres pays au choix
-        category = {**category, "with_original_language": DRAMA_LANGUAGES.get(q.get("lang"), "ko")}
-    everywhere = bool(category) and q.get("all") == "1"
+    spec = categories.get(q.get("cat")) if q.get("cat") else None
+    category = categories.params(spec, kind) if spec else {}
+    if category is None:                     # aucun des genres choisis n'existe pour ce type
+        return {"items": [], "more": False, "rated": True}
+    if q.get("cat") == "dramas" and q.get("lang") in DRAMA_LANGUAGES:
+        category["with_original_language"] = DRAMA_LANGUAGES[q["lang"]]
+    if spec and spec["min"] and not q.get("min"):
+        q = {**q, "min": str(spec["min"])}
+    everywhere = bool(spec) and q.get("all") == "1"
     providers = [int(p) for p in q.get("providers", "").split(",") if p] or cfg["providers"]
     if not providers and not everywhere:
         raise RuntimeError("Active au moins un abonnement dans les réglages.")
@@ -158,7 +152,7 @@ def discover(q):
         params["with_runtime.lte"] = int(q["maxrun"])
         params["with_runtime.gte"] = 40
     if sort == "imdb":
-        params["vote_count.gte"] = 50 if category else 200
+        params["vote_count.gte"] = 50 if spec else 200
     if sort == "date":
         params[date_field + ".lte"] = datetime.date.today().isoformat()
     if q.get("year"):
@@ -201,6 +195,7 @@ def present(cfg, kind, results):
         ids = list(pool.map(lambda r: external_ids(cfg, kind, r["id"]), results))
     notes = ratings([i for i, _ in ids if i])
     have = owned(cfg, kind)
+    bought = purchases.ids(kind)
     image = "https://image.tmdb.org/t/p/"
     cards = []
     for r, (imdb_id, tvdb_id) in zip(results, ids):
@@ -210,6 +205,7 @@ def present(cfg, kind, results):
             "type": kind, "id": r["id"], "title": r.get("title") or r.get("name", ""),
             "date": date, "year": date[:4], "summary": r.get("overview", ""),
             "imdb": rating, "votes": votes,
+            "bought": r["id"] in bought,
             "tmdb": r.get("vote_average") if r.get("vote_count", 0) >= 10 else None,
             "owned": ("tmdb", r["id"]) in have or bool(tvdb_id) and ("tvdb", tvdb_id) in have,
             "poster": image + "w342" + r["poster_path"] if r.get("poster_path") else "",
