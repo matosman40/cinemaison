@@ -46,7 +46,13 @@ DEFAULTS = {
     "skip_libraries": [],        # bibliothèques Plex à ne pas toucher
     "excluded_paths": "",        # un dossier par ligne (chemins vus par Plex)
     "apps_dir": "",              # vide = APPS_DIR
+    "keep_rating": 8,            # abonnements : garder les titres notés au moins autant (0 = non)
+    "streaming_days": 14,        # présence minimale sur une plateforme avant de proposer
+    "allow_permanent": False,    # suppression réelle même sans corbeille Radarr / Sonarr
+    "protect_kids": True,        # les titres jeunesse ne sont jamais proposés
 }
+KIDS_GENRES = {"familial", "family", "famille", "jeunesse", "children", "kids", "enfants"}
+KIDS_RATINGS = {"g", "tv-y", "tv-y7", "tv-g"}
 
 lock = threading.Lock()      # une seule analyse/suppression à la fois
 file_lock = threading.RLock()
@@ -96,22 +102,85 @@ def save_config(new):
         _save("config.json", cfg)
 
 
+def _protections():
+    """{clé: {"title", "ids"}} ; les anciennes entrées ne contenaient que le titre."""
+    return {k: v if isinstance(v, dict) else {"title": v, "ids": []}
+            for k, v in _load("protected.json", {}).items()}
+
+
 def protected():
-    return _load("protected.json", {})
+    return {k: v["title"] for k, v in _protections().items()}
 
 
-def set_protected(key, title, on):
+def kept_keys():
+    """Clés Plex et identifiants stables (TMDB, TVDB) de tout ce qui est gardé."""
+    out = set()
+    for key, entry in _protections().items():
+        out.add(key)
+        out.update(entry["ids"])
+    return out
+
+
+def stable_ids(kind, item, show=None):
+    """Identifiants qui survivent à une reconstruction de la bibliothèque Plex."""
+    base = show or item
+    found = [(source, guid(base, source)) for source in ("tmdb", "tvdb", "imdb")]
+    if kind == "movie":
+        return [f"movie-{s}:{v}" for s, v in found if v and s != "tvdb"]
+    if kind == "show":
+        return [f"show-{s}:{v}" for s, v in found if v]
+    number = f"{item.get('parentIndex', 0)}:{item.get('index', 0)}"
+    return [f"ep-{s}:{v}:{number}" for s, v in found if v]
+
+
+def resolve_ids(key):
+    cfg = config()
+    kind, _, rk = key.partition(":")
+    if kind not in ("movie", "show", "ep") or not rk.isdigit() or not cfg["plex_url"]:
+        return []
+    plex = Plex(cfg)
+
+    def metadata(number):
+        return (plex.call(f"/library/metadata/{number}", includeGuids=1).get("Metadata") or [{}])[0]
+
+    try:
+        item = metadata(rk)
+        show = metadata(item["grandparentRatingKey"]) if kind == "ep" and item.get("grandparentRatingKey") else None
+        return stable_ids(kind, item, show)
+    except (RuntimeError, KeyError):
+        return []
+
+
+def set_protected(key, title, on, ids=None):
+    ids = resolve_ids(key) if ids is None else ids
     with file_lock:
-        items = protected()
+        items = _protections()
         if on:
-            items[key] = title
+            items[key] = {"title": title, "ids": ids}
         else:
-            items.pop(key, None)
+            entry = items.pop(key, None)
+            gone = set(ids) | set(entry["ids"] if entry else [])
+            items = {k: v for k, v in items.items() if not gone & set(v["ids"])}
         _save("protected.json", items)
 
 
+def complete_protections():
+    """Ajoute les identifiants stables aux protections qui n'en ont pas encore."""
+    for key, entry in _protections().items():
+        if not entry["ids"]:
+            ids = resolve_ids(key)
+            if ids:
+                set_protected(key, entry["title"], True, ids)
+
+
 def is_kept(item, kept):
-    return item["key"] in kept or bool(item.get("show_rk")) and "show:" + item["show_rk"] in kept
+    return (item["key"] in kept or bool(item.get("show_rk")) and "show:" + item["show_rk"] in kept
+            or any(i in kept for i in item.get("ids", [])))
+
+
+def for_kids(item):
+    return (any(g.get("tag", "").lower() in KIDS_GENRES for g in item.get("Genre", []))
+            or str(item.get("contentRating", "")).lower() in KIDS_RATINGS)
 
 
 def log(message):
@@ -346,6 +415,20 @@ def arr_client(app):
     return Arr(cfg[app + "_url"], cfg[app + "_key"])
 
 
+def missing_bins(cfg):
+    """Services configurés dont la suppression serait définitive."""
+    out = []
+    for app in ("radarr", "sonarr"):
+        if cfg[app + "_url"]:
+            try:
+                media = Arr(cfg[app + "_url"], cfg[app + "_key"]).call("GET", "config/mediamanagement")
+                if not media.get("recycleBin"):
+                    out.append(app.capitalize())
+            except (RuntimeError, TypeError, AttributeError):
+                out.append(app.capitalize() + " (injoignable)")
+    return out
+
+
 def recycle_bin(app, path=None):
     """Lit, ou règle si `path` est fourni, la corbeille de Radarr / Sonarr."""
     client = arr_client(app)
@@ -453,6 +536,7 @@ class Scanner:
         self.notes = set()
         self.items = []
         self.history = None
+        self.since = _load("streaming.json", {})
 
     def load_history(self):
         self.history = []
@@ -478,15 +562,26 @@ class Scanner:
             when = item.get("lastViewedAt", 0)
         return time.time() - when >= self.cfg["watched_days"] * 86400
 
-    def on_streaming(self, path):
+    def on_streaming(self, path, title="", rating=None):
         if not (self.cfg["rule_streaming"] and self.cfg["tmdb_key"] and self.cfg["providers"]):
             return []
         try:
-            return streaming_on(self.cfg, path)
+            found = streaming_on(self.cfg, path)
         except RuntimeError as e:
             # dans le doute, on garde
             self.notes.add(f"TMDB : {e} (titres concernés conservés)")
             return []
+        if not found:
+            self.since.pop(path, None)
+            return []
+        first = self.since.setdefault(path, time.time())
+        if self.cfg["keep_rating"] and rating and rating >= self.cfg["keep_rating"]:
+            self.notes.add(f"Bien noté ({rating:.1f}), gardé malgré l'abonnement : {title}")
+            return []
+        if time.time() - first < self.cfg["streaming_days"] * 86400:
+            self.notes.add(f"Sur une plateforme depuis peu, gardé pour l'instant : {title}")
+            return []
+        return found
 
     def protected_ids(self, section, plex_type):
         """ratingKey des éléments portant le label Plex de protection."""
@@ -530,6 +625,7 @@ class Scanner:
                 self.scan_movies(section["key"], movies)
             elif section["type"] == "show":
                 self.scan_shows(section["key"], series)
+        _save("streaming.json", self.since)
         return self.items
 
     def radarr_index(self):
@@ -559,7 +655,12 @@ class Scanner:
             managed = radarr.get(tmdb_id)
             if managed and managed["protected"]:
                 continue
-            reasons = self.reasons(m, self.on_streaming(f"/movie/{tmdb_id}") if tmdb_id else [])
+            if self.cfg["protect_kids"] and for_kids(m):
+                continue
+            rating = ((managed or {}).get("ratings", {}).get("imdb", {}).get("value")
+                      or m.get("audienceRating"))
+            reasons = self.reasons(m, self.on_streaming(f"/movie/{tmdb_id}", m["title"], rating)
+                                   if tmdb_id else [])
             if not reasons:
                 continue
             title = f"{m['title']} ({m.get('year', '?')})"
@@ -567,11 +668,13 @@ class Scanner:
             if copy and any(same_file(path, copy) for path in files_of(m)):
                 f = managed["movieFile"]
                 self.add(f"movie:{rk}", "film", title, reasons, f.get("size", 0),
-                         {"type": "radarr", "movie": managed["id"], "file": f["id"]}, describe(m))
+                         {"type": "radarr", "movie": managed["id"], "file": f["id"]},
+                         {**describe(m), "ids": stable_ids("movie", m), "section": section})
             elif self.cfg["delete_unmanaged"]:
                 size = sum(p.get("size", 0) for x in m.get("Media", []) for p in x.get("Part", []))
                 self.add(f"movie:{rk}", "film", title, reasons, size,
-                         {"type": "plex", "ratingKey": rk, "section": section}, describe(m))
+                         {"type": "plex", "ratingKey": rk, "section": section},
+                         {**describe(m), "ids": stable_ids("movie", m), "section": section})
             else:
                 self.notes.add(f"Hors Radarr, conservé : {title}")
 
@@ -606,6 +709,8 @@ class Scanner:
             managed = sonarr.get(tvdb_id)
             if managed and managed["protected"]:
                 continue
+            if self.cfg["protect_kids"] and for_kids(show):
+                continue
             tmdb_id = self.tv_tmdb_id(show, tvdb_id)
             seasons = {}
 
@@ -616,7 +721,9 @@ class Scanner:
                 n = ep.get("parentIndex")
                 if n not in seasons:
                     # disponibilité vérifiée saison par saison ; spéciaux ignorés
-                    seasons[n] = (self.on_streaming(f"/tv/{tmdb_id}/season/{n}")
+                    seasons[n] = (self.on_streaming(f"/tv/{tmdb_id}/season/{n}",
+                                                    f"{show['title']} saison {n}",
+                                                    show.get("audienceRating"))
                                   if tmdb_id and n else [])
                 return self.reasons(ep, seasons[n])
 
@@ -658,7 +765,7 @@ class Scanner:
                 done.add(f["id"])
                 self.add(f"ep:{first['ratingKey']}", "série", title, reasons, f.get("size", 0),
                          {"type": "sonarr", "file": f["id"], "episodes": [e["id"] for e in linked]},
-                         describe(first, show))
+                         self.meta(first, show, members))
             elif self.cfg["delete_unmanaged"]:
                 if any(len(files_of(e)) > 1 for e in members):
                     self.notes.add(f"Plusieurs versions hors Sonarr, conservé : {title}")
@@ -667,9 +774,16 @@ class Scanner:
                            for p in x.get("Part", []) if p.get("file") == path)
                 self.add(f"ep:{first['ratingKey']}", "série", title, reasons, size,
                          {"type": "plex", "ratingKey": str(first["ratingKey"]), "section": section},
-                         describe(first, show))
+                         self.meta(first, show, members))
             else:
                 self.notes.add(f"Hors Sonarr, conservé : {title}")
+
+    @staticmethod
+    def meta(first, show, members):
+        ids = stable_ids("show", show)
+        for e in members:
+            ids += stable_ids("ep", e, show)
+        return {**describe(first, show), "ids": ids}
 
     def delete(self, item):
         a = item["action"]
@@ -686,11 +800,12 @@ class Scanner:
 
 
 def _scan(cfg):
+    complete_protections()
     scanner = Scanner(cfg)
     items = scanner.scan()
     now = time.time()
     pending = _load("pending.json", {})
-    kept = protected()
+    kept = kept_keys()
     items = [i for i in items if not is_kept(i, kept)]
     pending = {i["key"]: pending.get(i["key"], now) for i in items}
     for i in items:
@@ -801,7 +916,7 @@ def run(keys=None, scheduled=False):
             targets = targets[:cfg["max_delete"]]
         removed, sections, done = set(), set(), []
         for i in targets:
-            if is_kept(i, protected()):
+            if is_kept(i, kept_keys()):
                 continue
             try:
                 scanner.delete(i)

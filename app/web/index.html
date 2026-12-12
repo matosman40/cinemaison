@@ -114,6 +114,7 @@
     <label class="f">Attente avant suppression automatique (jours)</label><input type="number" inputmode="numeric" min="0" name="grace_days">
     <label class="sw">Suppression réelle<input type="checkbox" name="live"></label>
     <div class="mut">Désactivé : simulation, aucun fichier n'est touché.</div>
+    <label class="sw">Autoriser sans corbeille (définitif)<input type="checkbox" name="allow_permanent"></label>
   </div>
   <div class="panel">
     <b>Mes abonnements</b>
@@ -132,6 +133,9 @@
     <label class="sw">Supprimer ce qui a été vu<input type="checkbox" name="rule_watched"></label>
     <label class="sw">Supprimer ce qui est dans mes abonnements<input type="checkbox" name="rule_streaming"></label>
     <label class="f">Jours après visionnage</label><input type="number" inputmode="numeric" min="0" name="watched_days">
+    <label class="f">Sur un abonnement, garder si la note atteint (0 = non)</label><input type="number" inputmode="numeric" min="0" max="10" name="keep_rating">
+    <label class="f">Jours de présence sur la plateforme avant de proposer</label><input type="number" inputmode="numeric" min="0" name="streaming_days">
+    <label class="sw">Ne jamais proposer les titres jeunesse<input type="checkbox" name="protect_kids"></label>
     <label class="f">Suppressions maximum par passage</label><input type="number" inputmode="numeric" min="0" name="max_delete">
     <label class="f">Label ou tag qui protège</label><input name="protect_label">
     <label class="sw">Aussi les fichiers hors Radarr/Sonarr (JDownloader)<input type="checkbox" name="delete_unmanaged"></label>
@@ -160,6 +164,7 @@
     <label class="f">Clé API TMDB (à saisir une fois)</label><input type="password" name="tmdb_key">
     <label class="f">Pays</label><input name="region">
   </details>
+  <div class="panel"><b>Diagnostic</b><p class="mut">Ce que l'application reconnaît sur ton serveur, ce qu'elle ignore et pourquoi.</p><button type="button" class="wide" id="diag">Lancer le diagnostic</button></div>
   <details class="panel"><summary>Mot de passe</summary>
     <label class="f">Actuel</label><input type="password" id="oldPw" autocomplete="current-password">
     <label class="f">Nouveau</label><input type="password" id="newPw" autocomplete="new-password">

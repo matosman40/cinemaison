@@ -85,7 +85,7 @@ class Fake(BaseHTTPRequestHandler):
         if p == "/status/sessions":
             return mc(Metadata=[{"ratingKey": k} for k in PLAYING])
         if p == "/library/metadata/1":
-            return mc(Metadata=[{"ratingKey": 1, "title": "Vu", "summary": "Un resume.", "Role": [{"tag": "Actrice", "role": "Elle"}]}])
+            return mc(Metadata=[{"ratingKey": 1, "title": "Vu", "summary": "Un resume.", "Guid": MOVIES[0]["Guid"], "Role": [{"tag": "Actrice", "role": "Elle"}]}])
         if p == "/radarr/api/v3/config/mediamanagement":
             return self.send({"id": 1, "recycleBin": "", "autre": True})
         if p == "/tmdb/search/multi":
@@ -162,7 +162,7 @@ def main():
     import core
 
     core.save_config({"plex_url": base, "plex_token": "t", "radarr_url": base + "/radarr", "radarr_key": "k",
-                      "sonarr_url": base + "/sonarr", "sonarr_key": "k", "tmdb_key": "x", "providers": [381]})
+                      "sonarr_url": base + "/sonarr", "sonarr_key": "k", "tmdb_key": "x", "providers": [381], "streaming_days": 0})
     assert [(p["name"], p["brand"]) for p in core.provider_list(core.config())] == [
         ("Canal+", "Canal+"), ("Disney Plus", "Disney+"), ("Netflix", "Netflix"), ("Paramount Plus", "Paramount+")]
     # seuls les abonnements de départ sont pré-cochés, une seule fois
@@ -250,6 +250,39 @@ def main():
     CALLS.clear()
     core.save_config({"excluded_paths": "", "live": False})
     assert library.reviews("1")["links"]
+
+    # la protection suit le film même si Plex lui redonne un autre numéro
+    core.set_protected("movie:1", "Vu", True, ["movie-tmdb:101"])
+    MOVIES[0]["ratingKey"] = 91
+    core.run()
+    assert "Vu (2020)" not in titles(), titles()
+    core.set_protected("movie:91", "Vu", False, ["movie-tmdb:101"])
+    MOVIES[0]["ratingKey"] = 1
+    assert not core.protected().get("movie:1")
+    # ancienne protection (titre seul) complétée à l'analyse suivante
+    core._save("protected.json", {"movie:1": "Vu"})
+    core.run()
+    assert "movie-tmdb:101" in core.kept_keys(), core.kept_keys()
+    core._save("protected.json", {})
+
+    # abonnements : bien noté ou arrivé depuis peu = gardé ; jeunesse jamais proposée
+    MOVIES[1]["audienceRating"] = 8.6
+    core.run()
+    assert "SurCanal (2020)" not in titles(), titles()
+    MOVIES[1]["audienceRating"] = 5.0
+    core.save_config({"streaming_days": 14})
+    core._save("streaming.json", {})
+    core.run()
+    assert "SurCanal (2020)" not in titles(), titles()
+    core.save_config({"streaming_days": 0})
+    MOVIES[1]["Genre"] = [{"tag": "Familial"}]
+    core.run()
+    assert "SurCanal (2020)" not in titles(), titles()
+    del MOVIES[1]["Genre"], MOVIES[1]["audienceRating"]
+    core.run()
+    assert "SurCanal (2020)" in titles(), titles()
+    assert core.missing_bins(core.config()) == ["Radarr", "Sonarr (injoignable)"], core.missing_bins(core.config())
+    assert any(x["title"] == "Films vus par l'application" for x in library.diagnostic())
 
     # fiche détaillée
     core.save_config({"live": False})

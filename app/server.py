@@ -170,6 +170,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, core.details(q.get("k", "")))
             elif url.path == "/api/library":
                 self.reply(200, library.movies())
+            elif url.path == "/api/diagnostic":
+                self.reply(200, library.diagnostic())
             elif url.path == "/api/reviews":
                 self.reply(200, library.reviews(q.get("k", "0")))
             elif url.path == "/api/releases":
@@ -222,7 +224,17 @@ class Handler(BaseHTTPRequestHandler):
             if not self.authorized():
                 return self.reply(401, {"error": "mot de passe requis"})
             if self.path == "/api/config":
-                core.save_config(body)
+                was_live = core.config()["live"]
+                wants_live = bool(body.get("live", was_live))
+                core.save_config({**body, "live": wants_live and was_live})
+                if wants_live and not was_live:
+                    cfg = core.config()
+                    missing = [] if cfg["allow_permanent"] else core.missing_bins(cfg)
+                    if missing:
+                        return self.reply(400, {"error": "Réglages enregistrés, mais la suppression réelle reste "
+                            f"désactivée : aucune corbeille pour {', '.join(missing)}. Règle la corbeille "
+                            "(Dossiers et bibliothèques) ou autorise la suppression définitive."})
+                    core.save_config({"live": True})
                 core.preselect()       # avant de répondre : la page relit les abonnements cochés
                 if core.config()["plex_token"]:
                     background()       # la liste suit aussitôt les nouveaux réglages
@@ -254,7 +266,7 @@ class Handler(BaseHTTPRequestHandler):
             elif self.path == "/api/library/delete":
                 self.reply(200, library.delete(body["ids"]))
             elif self.path == "/api/protect":
-                core.set_protected(body["key"], body.get("title", ""), body.get("on", True))
+                core.set_protected(str(body["key"]), str(body.get("title", "")), bool(body.get("on", True)))
                 self.reply(200, {"ok": True})
             else:
                 self.reply(404, {"error": "introuvable"})

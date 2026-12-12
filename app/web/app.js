@@ -562,6 +562,13 @@ $("#test").onclick = guard(async () => {
   const list = await api("/api/test", {});
   $("#status").replaceChildren(...list.map(t => el("p", {className: "server" + (t.ok ? " yes" : " no"), textContent: `${t.name} : ${t.info}`})));
 });
+$("#diag").onclick = guard(async () => {
+  sheet(el("div", {className: "gap"}), el("p", {className: "mut", textContent: "Diagnostic en cours…"}));
+  const lines = await api("/api/diagnostic");
+  sheet(el("div", {className: "gap"}), el("h2", {textContent: "Diagnostic"}), ...lines.map(l => el("div", {className: "diag"},
+    el("p", {className: "server" + (l.ok === true ? " yes" : l.ok === false ? " no" : ""), textContent: l.title}),
+    el("p", {className: "mut", textContent: l.text}))));
+});
 $("#changePw").onclick = guard(async () => {
   await api("/api/password", {old: $("#oldPw").value, new: $("#newPw").value});
   $("#oldPw").value = $("#newPw").value = ""; toast("Mot de passe changé");

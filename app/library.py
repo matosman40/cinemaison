@@ -17,7 +17,7 @@ def collect(cfg):
     if cfg["accounts"]:
         scanner.load_history()
     radarr = scanner.radarr_index()          # une panne Radarr arrête tout
-    kept = core.protected()
+    kept = core.kept_keys()
     waiting = {i["key"]: i for i in core.last_scan()["items"]}
     out = {}
     for section in scanner.plex.call("/library/sections").get("Directory", []):
@@ -35,7 +35,9 @@ def collect(cfg):
             copy = managed and managed.get("movieFile")
             in_radarr = bool(copy) and any(core.same_file(p, copy) for p in paths)
 
-            kept_why = ("protégé dans l'application" if "movie:" + rk in kept
+            ids = core.stable_ids("movie", m)
+            mine = "movie:" + rk in kept or any(i in kept for i in ids)
+            kept_why = ("protégé dans l'application" if mine
                         else "étiquette Plex de protection" if rk in labelled
                         else "tag Radarr de protection" if managed and managed["protected"] else "")
             action, blocked = None, ""
@@ -75,7 +77,7 @@ def collect(cfg):
                 "critic": m.get("rating"), "mine": m.get("userRating"),
                 "streaming": [r.split(" : ", 1)[1] for r in
                               waiting.get("movie:" + rk, {}).get("reasons", []) if " : " in r],
-                "kept": "movie:" + rk in kept, "blocked": blocked}
+                "kept": mine, "kids": core.for_kids(m), "blocked": blocked}
             out[rk] = (card, action)
     return scanner, out
 
@@ -164,7 +166,7 @@ def reviews(rk):
         try:
             for language in ("fr-FR", "en-US"):
                 found = core.tmdb(cfg, f"/movie/{tmdb_id}/reviews", language=language).get("results", [])
-                if found:
+                if isinstance(found, list) and found:
                     out += [{"author": r.get("author", ""), "source": "TMDB",
                              "rating": r.get("author_details", {}).get("rating"),
                              "text": r.get("content", "")[:900]} for r in found[:6]]
@@ -177,3 +179,43 @@ def reviews(rk):
     if imdb_id:
         links.insert(0, {"name": "IMDb", "url": f"https://www.imdb.com/title/{imdb_id}/reviews"})
     return {"reviews": out, "links": links}
+
+
+def diagnostic():
+    """Ce que l'application reconnaît, ignore, et pourquoi."""
+    cfg = core.config()
+    lines = [{"title": s["name"], "ok": s["ok"], "text": s["info"]} for s in core.check_services()]
+
+    def add(title, ok, text):
+        lines.append({"title": title, "ok": ok, "text": text})
+
+    if not (cfg["plex_url"] and cfg["plex_token"]):
+        return lines
+    if cfg["delete_unmanaged"]:
+        try:
+            allowed = core.Plex(cfg).call("/").get("allowMediaDeletion")
+            add("Suppression par Plex", bool(allowed), "autorisée" if allowed else
+                "refusée : active « Autoriser la suppression de médias » dans les réglages Plex")
+        except RuntimeError as e:
+            add("Suppression par Plex", False, str(e))
+    try:
+        missing = core.missing_bins(cfg)
+        add("Corbeille", not missing, "absente pour " + ", ".join(missing) if missing else "réglée")
+        _, found = collect(cfg)
+        cards = [c for c, _ in found.values()]
+        add("Films vus par l'application", bool(cards), str(len(cards)))
+        counts = {}
+        for c in cards:
+            why = c["blocked"] or "supprimables"
+            counts[why] = counts.get(why, 0) + 1
+        for why, number in sorted(counts.items(), key=lambda x: -x[1]):
+            add(why[0].upper() + why[1:], None, f"{number} film(s)")
+        add("Films jeunesse", None, f"{sum(c['kids'] for c in cards)}, "
+            + ("jamais proposés au nettoyage" if cfg["protect_kids"] else "traités comme les autres"))
+        add("Sans note IMDb dans Radarr", None, f"{sum(not c['imdb'] for c in cards)} film(s)")
+    except (RuntimeError, KeyError, TypeError) as e:
+        add("Lecture de la bibliothèque", False, str(e))
+    notes = core.last_scan()["notes"]
+    if notes:
+        add("Remarques de la dernière analyse", None, "\n".join(notes[:40]))
+    return lines

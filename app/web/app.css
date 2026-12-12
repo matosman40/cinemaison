@@ -167,3 +167,5 @@ nav button[aria-current=page]{color:var(--accent)}
 .seg button{white-space:nowrap}
 .bad:disabled{background:var(--raised);color:var(--mut);opacity:1}
 @media (max-width:360px){.seg button{font-size:13px;padding:0 4px}}
+.diag p{margin:4px 0;white-space:pre-line}
+.diag{margin-top:12px}
