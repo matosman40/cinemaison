@@ -19,6 +19,26 @@ Les notes viennent des [jeux de données non commerciaux d'IMDb](https://develop
 téléchargés chaque semaine, pour un usage personnel uniquement. Information courtesy of IMDb
 (https://www.imdb.com). Used with permission.
 
+## Ne rien rater
+
+- **Ma liste** : « Ajouter à ma liste » sur une fiche ; la rangée de l'accueil indique où le voir.
+- **Notifications (ntfy)** : un titre de ta liste passe à la télé ou arrive dans un abonnement, les titres notés
+  8 et plus du soir, et un résumé le vendredi. Chacune se coupe dans les réglages.
+- **Que regarder ce soir ?** : télé, abonnements et serveur sur un seul écran, par durée, avec ou sans les enfants.
+- **Reprendre** et **Lire sur la télé** : ouvrir d'abord Plex sur la télé ; certaines télés ne se laissent pas piloter.
+
+## Famille et serveur
+
+- **Profils enfants** (Réglages) : chaque enfant a son code, voit les titres de la maison adaptés à son âge et
+  demande des ajouts, que tu valides depuis l'accueil. Sans classification connue, seuls les titres jeunesse
+  passent. Un profil ne donne accès à rien d'autre.
+- **Indonésien** : films et séries tournés en indonésien ; les pistes audio et sous-titres sont sur la fiche
+  des films du serveur.
+- **Sonarr** : ajouter une série depuis sa fiche. **Téléchargements** (dans Collection) : Radarr, Sonarr et, si
+  son API locale est activée, JDownloader (non testé sur une vraie installation).
+- **Disque** : après une semaine de mesures, date de saturation estimée.
+- **Sauvegarde** : télécharger et restaurer les réglages. Le fichier contient les clés d'accès.
+
 ## Fiches, guide TV et replay
 
 - **Fiche d'un titre** : affiche avec son logo, note, bande-annonce et extraits vidéo, saisons avec image et
