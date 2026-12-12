@@ -237,3 +237,4 @@ button.pill{min-height:36px;border:0;cursor:pointer}
 .wideLink{display:flex;align-items:center;justify-content:center;min-height:48px;margin:12px 0;padding:0 14px;border-radius:14px;background:var(--surface);color:var(--text);font-weight:650;text-align:center;text-decoration:none}
 .wideLink[hidden]{display:none}
 .soonRow:disabled{opacity:1;cursor:default}
+.tile .sub{display:block;font-size:11px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

@@ -4,6 +4,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 import core
+import discover
 import foryou
 import tv
 
@@ -141,3 +142,58 @@ def listing():
             items.sort(key=lambda i: (-i["when"], i["title"]))
             _last[:] = time.time(), items, error
         return {"items": _last[1], "error": _last[2]}
+
+
+# ---------- derniers ajouts ----------
+
+def recent(limit=30):
+    """Films et séries arrivés le plus récemment dans Plex (une série une seule fois)."""
+    cfg = core.config()
+    if not (cfg["plex_url"] and cfg["plex_token"]):
+        return {"movies": [], "shows": []}
+    plex = core.Plex(cfg)
+    movies, shows = [], []
+
+    def latest(section, kind, count):
+        return plex.call(f"/library/sections/{section}/all", type=kind, sort="addedAt:desc", includeGuids=1,
+                         **{"X-Plex-Container-Start": 0, "X-Plex-Container-Size": count}).get("Metadata", [])
+
+    for section in plex.call("/library/sections").get("Directory", []):
+        if int(section["key"]) in cfg["skip_libraries"]:
+            continue
+        if section["type"] == "movie":
+            movies += latest(section["key"], 1, limit)
+        elif section["type"] == "show":
+            series = {str(s.get("ratingKey")): s
+                      for s in plex.paged(f"/library/sections/{section['key']}/all", type=2, includeGuids=1)}
+            found = {}
+            for e in latest(section["key"], 4, 300):      # les épisodes, pour dater les nouveautés
+                key = str(e.get("grandparentRatingKey", ""))
+                if key not in series:
+                    continue
+                entry = found.setdefault(key, {"show": series[key], "episode": e, "count": 0, "added": 0})
+                entry["count"] += 1
+                if e.get("addedAt", 0) > entry["added"]:
+                    entry.update(added=e.get("addedAt", 0), episode=e)
+            shows += found.values()
+    movies = sorted(movies, key=lambda m: m.get("addedAt", 0), reverse=True)[:limit]
+    shows = sorted(shows, key=lambda s: s["added"], reverse=True)[:limit]
+    notes = discover.ratings([i for i in (core.guid(m, "imdb") for m in movies) if i])
+
+    def card(kind, m, added, sub=""):
+        return {"type": kind, "id": core.guid(m, "tmdb"), "title": m.get("title", "?"), "sub": sub,
+                "year": str(m.get("year") or ""), "date": m.get("originallyAvailableAt", ""),
+                "summary": m.get("summary", ""), "added": added, "thumb": m.get("thumb", ""),
+                "poster": "", "backdrop": "", "owned": True,
+                "imdb": notes.get(core.guid(m, "imdb"), (None, 0))[0] if kind == "movie" else None,
+                "tmdb": None}
+
+    out_shows = []
+    for s in shows:
+        e = s["episode"]
+        sub = f"Saison {e.get('parentIndex', '?')}, épisode {e.get('index', '?')}"
+        if s["count"] > 1:
+            sub += f" (+{s['count'] - 1})"
+        out_shows.append(card("tv", s["show"], s["added"], sub))
+    return {"movies": foryou.flag([card("movie", m, m.get("addedAt", 0)) for m in movies]),
+            "shows": foryou.flag(out_shows)}

@@ -336,8 +336,9 @@ function tile(r) {
     el("div", {className: "cover"}, picture(r.poster, "", icon(r.type === "movie" ? "film" : "tv")), note(r),
       r.owned ? el("span", {className: "owned", title: "Sur ton serveur"}, icon("library")) : "",
       r.seen ? el("span", {className: "seen", textContent: "Vu"}) : ""),
-    el("span", {className: "name", textContent: r.title}));
-  b.onclick = () => openWhere(r);
+    el("span", {className: "name", textContent: r.title}), r.sub ? el("span", {className: "sub", textContent: r.sub}) : "");
+  b.onclick = () => r.id ? openWhere(r)          // sans identifiant TMDB, seulement ce que Plex sait
+    : sheet(el("div", {className: "gap"}), el("h2", {textContent: r.title}), el("p", {textContent: r.summary || "Pas de fiche détaillée pour ce titre."}));
   return b;
 }
 const skeletons = n => Array.from({length: n}, () => el("div", {className: "tile"}, el("div", {className: "cover sk"})));
@@ -867,6 +868,25 @@ $("#famOut").onclick = guard(async () => { await api("/api/logout", {}); locatio
 /* ---------- accueil : sorties du jour et de la semaine ---------- */
 let period = "week", source = "tendances", hTicket = 0;
 let homeTime = 0;
+let recent = null, recentKind = "movies";
+function drawRecent() {
+  $("#recentBlock").hidden = !recent || !(recent.movies.length || recent.shows.length);
+  if (!recent) return;
+  const list = recent[recentKind].map(r => serverTile({...r, sub: r.sub || addedText(r.added)}));
+  $("#recentRail").replaceChildren(...(list.length ? list.map(tile) : [empty("Aucun ajout récent.")]));
+}
+const addedText = t => {
+  if (!t) return "";
+  const n = Math.round((new Date().setHours(12, 0, 0, 0) - new Date(t * 1000).setHours(12, 0, 0, 0)) / 86400000);
+  return n <= 0 ? "Aujourd'hui" : n === 1 ? "Hier" : n < 30 ? `Il y a ${n} jours` : new Date(t * 1000).toLocaleDateString("fr-FR");
+};
+async function loadRecent() {
+  try { recent = await api("/api/recent"); } catch { recent = null; }
+  drawRecent();
+}
+document.querySelectorAll("#recentKind button").forEach(b => b.onclick = () => {
+  recentKind = b.dataset.v; segment($("#recentKind"), recentKind); drawRecent();
+});
 async function loadHomeSoon() {
   let d;                       // en arrière-plan : l'accueil n'attend pas le calendrier
   try { d = soonData = await api("/api/upcoming"); } catch { return $("#homeSoon").replaceChildren(); }
@@ -880,6 +900,7 @@ async function loadHomeSoon() {
 async function loadHome() {
   const ticket = ++hTicket;
   homeTime = Date.now();
+  loadRecent();
   loadHomeSoon();
   $("#homeMovies").replaceChildren(...skeletons(4));
   $("#homeSeries").replaceChildren(...skeletons(4));

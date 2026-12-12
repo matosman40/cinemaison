@@ -205,6 +205,8 @@ class Handler(BaseHTTPRequestHandler):
             elif url.path == "/api/calendar.ics":
                 self.reply(200, upcoming.ics().encode(), "text/calendar",
                            [("Content-Disposition", 'attachment; filename="series.ics"')])
+            elif url.path == "/api/recent":
+                self.reply(200, history.recent())
             elif url.path == "/api/history":
                 self.reply(200, history.listing())
             elif url.path == "/api/dates":

@@ -92,7 +92,7 @@ N'ouvrez pas le port 8787 sur Internet. Pour un accès à distance, utilisez un 
 
 ## Accueil : films et séries du jour et de la semaine
 
-Au choix : tendances, au cinéma, en VOD, sur les plateformes ou dans tes abonnements, avec la note IMDb
+En haut, les derniers films et séries ajoutés à Plex. Puis, au choix : tendances, au cinéma, en VOD, sur les plateformes ou dans tes abonnements, avec la note IMDb
 (à défaut la note TMDB, indiquée comme telle).
 
 ## Installer sur CasaOS

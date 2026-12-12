@@ -187,4 +187,4 @@ def suggestions():
 def flag(cards):
     """Ajoute « vu » aux fiches (accueil, découverte, recherche)."""
     data = store()
-    return [{**c, "seen": is_seen(data, c["type"], c["id"])} for c in cards]
+    return [{**c, "seen": bool(c["id"]) and is_seen(data, c["type"], c["id"])} for c in cards]

@@ -463,6 +463,12 @@ def main():
     history.forget()
     foryou.forget()
 
+    # derniers ajouts de Plex : le plus récent d'abord, sans doublon de série
+    fresh = history.recent()
+    stamps = [m["added"] for m in fresh["movies"]]
+    assert fresh["movies"] and stamps == sorted(stamps, reverse=True) and all(m["owned"] for m in fresh["movies"]), fresh
+    assert len({s["title"] for s in fresh["shows"]}) == len(fresh["shows"]), fresh
+
     # programme TV : familles de chaînes, thèmes, favoris et rappel
     import tv
     assert [tv.group_of(n) for n in ("Canal+", "Canal+ Sport 360", "Canal+ Docs", "beIN SPORTS 1", "Ciné+ Frisson",
