@@ -406,8 +406,8 @@ document.querySelectorAll("#whereKind button").forEach(b => b.onclick = () => {
 /* ---------- catégories ---------- */
 const CATS = {enfants: ["Pour les enfants", "Films familiaux jusqu'à 10 ans et séries jeunesse. Vérifie l'âge sur la fiche."],
   animes: ["Animés", "Animation japonaise, films et séries."],
-  dramas: ["Dramas", "Séries et films d'Asie : Corée, Japon, Chine, Thaïlande, Indonésie."]};
-let cat = "", catKind = "movie", catSort = "imdb", catPage = 1, catTicket = 0;
+  dramas: ["Dramas", "Les K-dramas d'abord ; choisis un autre pays si tu veux."]};
+let cat = "", catLang = "ko", catKind = "movie", catSort = "imdb", catPage = 1, catTicket = 0;
 function segmentCat(value) {
   document.querySelectorAll("#whereCats button").forEach(b => b.setAttribute("aria-pressed", b.dataset.cat === value));
 }
@@ -419,6 +419,7 @@ function openCategory(name) {
   $("#catView").hidden = false;
   [$("#catTitle").textContent, $("#catAbout").textContent] = CATS[name];
   segment($("#catKind"), catKind);
+  $("#catLang").hidden = name !== "dramas"; segment($("#catLang"), catLang);
   loadCategory();
 }
 async function loadCategory(more) {
@@ -427,7 +428,7 @@ async function loadCategory(more) {
   if (!more) $("#catGrid").replaceChildren(...skeletons(9));
   $("#catMore").hidden = true; $("#catInfo").textContent = "";
   let d;
-  try { d = await api("/api/discover?" + new URLSearchParams({cat, type: catKind, sort: catSort, page: catPage, all: $("#catMine").checked ? "0" : "1"})); }
+  try { d = await api("/api/discover?" + new URLSearchParams({cat, lang: catLang, type: catKind, sort: catSort, page: catPage, all: $("#catMine").checked ? "0" : "1"})); }
   catch (e) { if (ticket === catTicket) $("#catGrid").replaceChildren(empty(e.message)); return; }
   if (ticket !== catTicket) return;
   const tiles = d.items.map(tile);
@@ -437,6 +438,7 @@ async function loadCategory(more) {
 }
 document.querySelectorAll("#homeCats button, #whereCats button").forEach(b => b.onclick = () => openCategory(b.dataset.cat));
 document.querySelectorAll("#catKind button").forEach(b => b.onclick = () => { catKind = b.dataset.v; segment($("#catKind"), catKind); loadCategory(); });
+document.querySelectorAll("#catLang button").forEach(b => b.onclick = () => { catLang = b.dataset.v; segment($("#catLang"), catLang); loadCategory(); });
 document.querySelectorAll("#catSort button").forEach(b => b.onclick = () => { catSort = b.dataset.v; segment($("#catSort"), catSort); loadCategory(); });
 $("#catMine").onchange = () => loadCategory();
 $("#catMore").onclick = () => loadCategory(true);

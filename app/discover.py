@@ -120,9 +120,12 @@ CATEGORIES = {
                 "tv": {"with_genres": "10762"}},
     "animes": {"movie": {"with_genres": "16", "with_original_language": "ja"},
                "tv": {"with_genres": "16", "with_original_language": "ja"}},
-    "dramas": {"movie": {"with_genres": "18", "without_genres": "16", "with_original_language": "ko|ja|zh|th|id"},
-               "tv": {"with_genres": "18", "without_genres": "16,10766", "with_original_language": "ko|ja|zh|th|id"}},
+    "dramas": {"movie": {"with_genres": "18", "without_genres": "16", "with_original_language": "ko"},
+               "tv": {"with_genres": "18", "without_genres": "16,10766", "with_original_language": "ko"}},
 }
+
+
+DRAMA_LANGUAGES = {"ko": "ko", "ja": "ja", "zh": "zh|cn", "th": "th", "asie": "ko|ja|zh|cn|th|id"}
 
 
 def discover(q):
@@ -133,6 +136,8 @@ def discover(q):
     sort = q.get("sort") if q.get("sort") in ("imdb", "date", "popular") else "imdb"
     page = max(1, int(q.get("page") or 1))
     category = CATEGORIES.get(q.get("cat"), {}).get(kind, {})
+    if q.get("cat") == "dramas":          # la Corée par défaut, les autres pays au choix
+        category = {**category, "with_original_language": DRAMA_LANGUAGES.get(q.get("lang"), "ko")}
     everywhere = bool(category) and q.get("all") == "1"
     providers = [int(p) for p in q.get("providers", "").split(",") if p] or cfg["providers"]
     if not providers and not everywhere:

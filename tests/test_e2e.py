@@ -631,6 +631,10 @@ def main():
         del seen_params[:]
         disc.discover({"cat": "enfants", "type": "movie", "all": "0"})
         assert seen_params[0][1]["certification.lte"] == "10" and "with_watch_providers" in seen_params[0][1]
+        for lang, expected in ((None, "ko"), ("ja", "ja"), ("xx", "ko")):
+            del seen_params[:]
+            disc.discover({"cat": "dramas", "type": "tv", "all": "1", **({"lang": lang} if lang else {})})
+            assert seen_params[0][1]["with_original_language"] == expected, seen_params
     finally:
         core.tmdb = real
 
