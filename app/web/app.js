@@ -336,6 +336,7 @@ async function openWhere(r) {
     f?.similar.length ? section("Dans le même genre", el("div", {className: "rail"}, ...f.similar.map(tile))) : "",
     t.status === "rejected" ? el("p", {className: "mut", textContent: "Fiche détaillée indisponible : " + t.reason.message}) : "",
     r.type === "movie" && d.server === false && S.config.radarr_url ? addButton(r) : "",
+    r.type === "tv" && d.server === false && S.config.sonarr_url ? sonarrButton(r) : "",
     follow, seenButton(r));
   $("#sheet").scrollTop = 0;
   if (r.type === "movie" && d.server) api(`/api/playable?type=movie&id=${r.id}`).then(x => {
@@ -698,7 +699,47 @@ async function loadDisks() {
   try { disks = await api("/api/disk"); } catch (e) { return; }
   $("#disks").replaceChildren(...disks.map(d => el("div", {className: "disk"},
     el("p", {className: "mut", textContent: `${d.path} : ${gb(d.free)} libres sur ${gb(d.total)}`}),
+    d.days !== null && d.days < 180 ? el("p", {className: d.days < 30 ? "server no" : "mut", textContent: `Plein dans environ ${d.days} jour(s) au rythme actuel.`}) : "",
     el("progress", {max: d.total, value: d.total - d.free, ariaLabel: "Occupation du disque"}))));
+}
+
+async function openDownloads() {
+  const ticket = ++whereTicket;
+  const head = () => [el("div", {className: "gap"}), el("h2", {textContent: "Téléchargements"})];
+  sheet(...head(), el("p", {className: "mut", textContent: "Lecture des files d'attente…"}));
+  let d;
+  try { d = await api("/api/downloads"); }
+  catch (e) { return sheet(...head(), el("p", {textContent: e.message})); }
+  if (!$("#sheet").open || ticket !== whereTicket) return;
+  sheet(...head(), ...d.errors.map(t => el("p", {className: "server no", textContent: t})),
+    ...d.items.map(i => el("div", {className: "version"}, el("p", {textContent: i.title}),
+      el("p", {className: "mut", textContent: `${i.from}, ${Math.round(i.progress * 100)} % de ${gb(i.size)}, ${i.note}`}),
+      el("progress", {max: 1, value: i.progress, ariaLabel: "Avancement"}))),
+    d.items.length ? "" : empty("Aucun téléchargement en cours."),
+    button("Actualiser", "wide", openDownloads));
+}
+$("#dlStart").onclick = openDownloads;
+$("#restoreFile").onchange = guard(async e => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (!file) return;
+  let data;
+  try { data = JSON.parse(await file.text()); } catch { throw new Error("Fichier illisible."); }
+  if (!confirm("Remplacer les réglages et les listes actuels par ceux de la sauvegarde ?")) return;
+  await api("/api/restore", data);
+  await refresh(); await fillSettings();
+  toast("Sauvegarde restaurée. La suppression réelle reste désactivée.");
+});
+function sonarrButton(r) {
+  const box = el("div");
+  const add = (label, mode) => button(label, "wide pri", guard(async () => {
+    await api("/api/sonarr/add", {id: r.id, mode});
+    box.replaceChildren(el("p", {className: "server yes", textContent: "Ajoutée à Sonarr."}));
+  }));
+  const open = button("Ajouter à Sonarr", "wide pri", () => box.replaceChildren(
+    add("Toute la série, et chercher maintenant", "all"), add("Seulement les prochains épisodes", "future")));
+  box.append(open);
+  return box;
 }
 
 function libFiltered() {

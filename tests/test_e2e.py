@@ -690,6 +690,40 @@ def main():
     finally:
         core.Plex.call = real_call
 
+    # serveur : files d'attente, disque plein, sauvegarde
+    import household
+    day = datetime.date.today()
+    assert household.days_left([[str(day - datetime.timedelta(10)), 200]], 100) == 10
+    assert household.days_left([[str(day - datetime.timedelta(3)), 200]], 100) is None
+    assert household.days_left([[str(day - datetime.timedelta(10)), 50]], 100) is None
+    real_request, real_arr = core.request, core.arr_client
+    core.request = lambda *a, **k: {"data": [{"name": "Film", "bytesTotal": 100, "bytesLoaded": 50, "eta": 3700}]}
+    core.arr_client = lambda app: type("A", (), {"call": lambda self, *a, **k: {"records": [
+        {"title": "Ep", "size": 10, "sizeleft": 1, "status": "downloading"}]}})()
+    before = core.config()
+    try:
+        core.save_config({"jd_url": "http://jd:3128"})
+        found = household.downloads()
+        assert [i["from"] for i in found["items"]][-1] == "JDownloader" and found["items"][-1]["note"] == "reste 1:01", found
+    finally:
+        core.request, core.arr_client = real_request, real_arr
+    saved = household.backup()
+    assert "auth.json" not in saved["files"] and "config.json" in saved["files"]
+    saved["files"]["config.json"]["live"] = True
+    saved["files"]["config.json"]["max_delete"] = "beaucoup"
+    saved["files"]["auth.json"] = {"hash": "x"}
+    keep = core._load("auth.json", {})
+    household.restore(json.loads(json.dumps(saved)))
+    assert core.config()["live"] is False and isinstance(core.config()["max_delete"], int)
+    assert core._load("auth.json", {}) == keep
+    try:
+        household.restore({"files": {}})
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("sauvegarde invalide acceptée")
+    core._save("config.json", before)
+
     # fiche détaillée
     core.save_config({"live": False})
     core.set_protected("movie:2", "SurCanal", False)

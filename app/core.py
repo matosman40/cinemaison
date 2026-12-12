@@ -58,6 +58,7 @@ DEFAULTS = {
     "trakt_id": "",              # application Trakt personnelle
     "trakt_secret": "",          # anciennes applications seulement
     "trakt_clean": False,        # un film vu sur Trakt compte comme vu pour le nettoyage
+    "jd_url": "",                # API locale de JDownloader (facultatif)
     "tv_url": "",                # programme TV au format XMLTV (vide = XML TV Fr)
     "tv_alerts": True,           # rappel avant un programme favori
     "cal_alerts": True,          # nouvel épisode, saison arrivée sur les abonnements

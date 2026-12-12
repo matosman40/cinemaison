@@ -17,6 +17,7 @@ import core
 import discover
 import evening
 import foryou
+import household
 import history
 import library
 import media
@@ -114,7 +115,7 @@ def scheduled_scan(cfg):
 
 
 def tick():
-    for task in (core.monthly_report, tv.alerts, upcoming.alerts, wish.alerts, lambda _: trakt.sync_due(), scheduled_scan):
+    for task in (household.record_disks, core.monthly_report, tv.alerts, upcoming.alerts, wish.alerts, lambda _: trakt.sync_due(), scheduled_scan):
         try:
             task(core.config())
         except Exception as e:                # une tâche en panne ne bloque pas les autres
@@ -296,6 +297,12 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, evening.playable(q.get("type"), q.get("id", "0")))
             elif url.path == "/api/players":
                 self.reply(200, evening.players())
+            elif url.path == "/api/downloads":
+                self.reply(200, household.downloads())
+            elif url.path == "/api/backup":
+                name = 'attachment; filename="plexnettoyeur-sauvegarde.json"'
+                self.reply(200, json.dumps(household.backup(), ensure_ascii=False).encode(), "application/json",
+                           [("Content-Disposition", name)])
             elif url.path == "/api/sagas":
                 self.reply(200, library.sagas())
             elif url.path == "/api/radarr-options":
@@ -305,7 +312,7 @@ class Handler(BaseHTTPRequestHandler):
             elif url.path == "/api/languages":
                 self.reply(200, library.languages())
             elif url.path == "/api/disk":
-                self.reply(200, library.disk())
+                self.reply(200, household.disks())
             elif url.path == "/api/image":
                 size = lambda name, d: min(1280, max(32, int(q.get(name, d))))
                 self.image(q.get("p", ""), size("w", 160), size("h", 240))
@@ -356,7 +363,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(403, {"error": "requête refusée"})
         try:
             length = int(self.headers.get("Content-Length") or 0)
-            if not 0 <= length <= 1_000_000:
+            limit = 8_000_000 if self.path == "/api/restore" and self.role() == "admin" else 1_000_000
+            if not 0 <= length <= limit:
                 self.close_connection = True
                 return self.reply(413, {"error": "requête trop grande"})
             body = json.loads(self.rfile.read(length) or b"{}")
@@ -391,6 +399,9 @@ class Handler(BaseHTTPRequestHandler):
                 code = str(body.get("family_code", ""))
                 if code not in ("", "********") and (len(code) < 6 or check_password(code)):
                     return self.reply(400, {"error": "Code famille : 6 caractères minimum, différent du mot de passe."})
+                jd = str(body.get("jd_url", "")).strip()
+                if jd and not jd.startswith(("http://", "https://")):
+                    return self.reply(400, {"error": "Adresse de JDownloader : elle doit commencer par http."})
                 address = str(body.get("tv_url", "")).strip()
                 if address and not address.startswith(("http://", "https://")):
                     return self.reply(400, {"error": "Adresse du programme TV : elle doit commencer par http."})
@@ -438,6 +449,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, wish.toggle(body))
             elif self.path == "/api/play":
                 self.reply(200, evening.play(body["rk"], str(body.get("player", ""))))
+            elif self.path == "/api/sonarr/add":
+                self.reply(200, household.sonarr_add(body["id"], body.get("mode")))
+            elif self.path == "/api/restore":
+                self.reply(200, household.restore(body))
             elif self.path == "/api/follow":
                 self.reply(200, upcoming.follow(body.get("type"), body.get("id", 0), bool(body.get("on"))))
             elif self.path == "/api/seen":

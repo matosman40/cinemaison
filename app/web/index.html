@@ -80,6 +80,7 @@
   <header><h1>Ma collection</h1><button type="button" id="libReload">Actualiser</button></header>
   <div class="seg" id="libKind"><button type="button" data-v="movies" aria-pressed="true">Films</button><button type="button" data-v="series" aria-pressed="false">Séries</button></div>
   <div id="disks"></div>
+  <button type="button" class="wide" id="dlStart">Téléchargements en cours</button>
   <div id="libMovies">
   <div id="libHelp"></div>
   <div class="duo"><button type="button" id="swipeStart">Tri rapide</button><button type="button" id="goalStart">Libérer de l'espace</button></div>
@@ -213,6 +214,15 @@
     <details><summary>Autres plateformes</summary>
       <input id="filter" placeholder="Filtrer : TF1, Arte…"><div class="list" id="providers"></div></details>
   </div>
+  <details class="panel"><summary>JDownloader</summary>
+    <p class="mut">Pour voir ses téléchargements ici : dans JDownloader, Réglages > Paramètres avancés, active « RemoteAPI: Deprecated Api Enabled », ouvre le port 3128 du conteneur, puis saisis l'adresse.</p>
+    <input type="url" name="jd_url" placeholder="http://192.168.1.10:3128" aria-label="Adresse de JDownloader">
+  </details>
+  <details class="panel"><summary>Sauvegarde</summary>
+    <p class="mut">Le fichier contient tes réglages, tes listes et tes clés d'accès : garde-le pour toi. Le mot de passe n'y est pas.</p>
+    <a class="wideLink" href="/api/backup" download="plexnettoyeur-sauvegarde.json">Télécharger une sauvegarde</a>
+    <label class="f" for="restoreFile">Restaurer depuis un fichier</label><input type="file" id="restoreFile" accept="application/json,.json">
+  </details>
   <details class="panel"><summary>Notifications sur le téléphone</summary>
     <p class="mut">Installe l'application gratuite ntfy, abonne-toi à un sujet, puis colle son adresse ici. Choisis un nom long et secret : toute personne qui le connaît peut lire les messages.</p>
     <input type="url" name="ntfy_url" placeholder="https://ntfy.sh/nettoyeur-x8k2p9">
