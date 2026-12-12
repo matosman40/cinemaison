@@ -21,6 +21,7 @@ import library
 import media
 import trakt
 import upcoming
+import wish
 import tv
 import tvmeta
 
@@ -112,7 +113,7 @@ def scheduled_scan(cfg):
 
 
 def tick():
-    for task in (core.monthly_report, tv.alerts, upcoming.alerts, lambda _: trakt.sync_due(), scheduled_scan):
+    for task in (core.monthly_report, tv.alerts, upcoming.alerts, wish.alerts, lambda _: trakt.sync_due(), scheduled_scan):
         try:
             task(core.config())
         except Exception as e:                # une tâche en panne ne bloque pas les autres
@@ -283,6 +284,8 @@ class Handler(BaseHTTPRequestHandler):
             elif url.path == "/api/person":
                 key = "person:" + q.get("id", "0")
                 self.reply(200, cache.get(key, 3600, lambda: media.person(q.get("id", "0"))))
+            elif url.path == "/api/wish":
+                self.reply(200, cache.get("wish", 600, wish.listing))
             elif url.path == "/api/sagas":
                 self.reply(200, library.sagas())
             elif url.path == "/api/radarr-options":
@@ -421,6 +424,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, {"started": background()})
             elif self.path == "/api/delete":
                 self.reply(200, {"started": background(keys=set(body["keys"]))})
+            elif self.path == "/api/wish":
+                self.reply(200, wish.toggle(body))
             elif self.path == "/api/follow":
                 self.reply(200, upcoming.follow(body.get("type"), body.get("id", 0), bool(body.get("on"))))
             elif self.path == "/api/seen":

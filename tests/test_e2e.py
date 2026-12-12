@@ -638,6 +638,35 @@ def main():
     finally:
         core.tmdb = real
 
+    # ma liste et annonces
+    import wish
+    assert wish.toggle({"type": "movie", "id": 101, "title": "Film voulu", "on": True, "poster": "javascript:x"})["on"]
+    assert wish.has("movie", 101) and wish.store()["items"][0]["poster"] == ""
+    assert wish.listing()["items"][0]["title"] == "Film voulu"
+    sent = []
+    real_notify, real_offers, real_air = core.notify, disc.offers, guide_tv.airings
+    core.notify = lambda cfg, title, text: sent.append((title, text)) or True
+    disc.offers = lambda cfg, kind, i: {"included": [], "free": [], "other": []}
+    guide_tv.airings = lambda title, limit=12: [{"start": time.time() + 3600, "channel": "Canal+"}]
+    try:
+        cfg = {**core.config(), "ntfy_url": "http://x", "gem_alerts": False, "weekly_report": False}
+        noon = datetime.datetime.now().replace(hour=12)
+        wish.alerts(cfg, noon)
+        wish.alerts(cfg, noon)
+        assert [t for t, _ in sent] == ["Ta liste à la télé"], sent
+        wish._offers.clear()
+        disc.offers = lambda cfg, kind, i: {"included": ["Netflix"], "free": [], "other": []}
+        wish.alerts(cfg, noon + datetime.timedelta(1))
+        assert any(t == "Ta liste est arrivée" for t, _ in sent), sent
+        del sent[:]
+        wish.weekly(cfg)
+        assert sent and "Film voulu" in sent[0][1], sent
+        wish.gems(cfg, wish.store(), True)
+    finally:
+        core.notify, disc.offers, guide_tv.airings = real_notify, real_offers, real_air
+    wish.toggle({"type": "movie", "id": 101, "on": False})
+    assert not wish.has("movie", 101)
+
     # fiche détaillée
     core.save_config({"live": False})
     core.set_protected("movie:2", "SurCanal", False)

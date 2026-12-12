@@ -33,6 +33,7 @@
   <header><h1>Nouveautés</h1><button type="button" class="round" id="gear" aria-label="Réglages"><svg aria-hidden="true"><use href="#i-gear"/></svg></button></header>
   <div id="hero"></div>
   <div class="cats" id="homeCats"><button type="button" data-cat="enfants">Enfants</button><button type="button" data-cat="animes">Animés</button><button type="button" data-cat="dramas">K-dramas</button></div>
+  <div id="wishBlock" hidden><h2>Ma liste</h2><div class="rail" id="wishRail"></div></div>
   <div id="greatBlock" hidden><h2>À ne pas rater</h2><p class="mut">Notés 8 et plus sur IMDb, dans tes abonnements, pas encore vus.</p><div class="rail" id="greatRail"></div></div>
   <div id="recentBlock" hidden>
     <h2>Ajoutés sur ton serveur</h2>
@@ -208,6 +209,9 @@
     <input type="url" name="ntfy_url" placeholder="https://ntfy.sh/nettoyeur-x8k2p9">
     <button type="button" class="wide" id="ntfyNew">Proposer une adresse secrète</button>
     <button type="button" class="wide" id="ntfyTest">Enregistrer et tester</button>
+    <label class="sw">Ma liste : à la télé ou dans mes abonnements<input type="checkbox" name="wish_alerts"></label>
+    <label class="sw">Titres notés 8 et plus à ne pas rater<input type="checkbox" name="gem_alerts"></label>
+    <label class="sw">Résumé du vendredi<input type="checkbox" name="weekly_report"></label>
     <label class="sw">Bilan chaque mois<input type="checkbox" name="monthly_report"></label>
   </details>
   <details class="panel"><summary>Règles</summary>

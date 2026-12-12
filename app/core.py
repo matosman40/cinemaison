@@ -61,6 +61,9 @@ DEFAULTS = {
     "tv_url": "",                # programme TV au format XMLTV (vide = XML TV Fr)
     "tv_alerts": True,           # rappel avant un programme favori
     "cal_alerts": True,          # nouvel épisode, saison arrivée sur les abonnements
+    "wish_alerts": True,         # ma liste : passage à la télé, arrivée dans un abonnement
+    "gem_alerts": True,          # titres notés 8 et plus : ce soir ou nouveaux
+    "weekly_report": True,       # résumé du vendredi
 }
 KIDS_GENRES = {"familial", "family", "famille", "jeunesse", "children", "kids", "enfants"}
 KIDS_RATINGS = {"g", "tv-y", "tv-y7", "tv-g"}

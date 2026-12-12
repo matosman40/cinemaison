@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import core
 import discover
+import wish
 
 IMG = "https://image.tmdb.org/t/p/"
 VIDEO_TYPES = {"Trailer": "Bande-annonce", "Teaser": "Teaser", "Clip": "Extrait",
@@ -86,7 +87,7 @@ def title(kind, tmdb_id):
     similar = discover.present(cfg, kind, d.get("recommendations", {}).get("results", [])[:12])[0]
     import foryou
     runtime = d.get("runtime") or next(iter(d.get("episode_run_time") or []), 0)
-    return {**foryou.flag([card])[0],
+    return {**foryou.flag([card])[0], "wished": wish.has(kind, tmdb_id),
             "original": d.get("original_title") or d.get("original_name", ""),
             "tagline": d.get("tagline", ""), "runtime": runtime, "certificate": certificate(cfg, kind, d),
             "genres": [g["name"] for g in d.get("genres", [])],

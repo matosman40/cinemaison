@@ -315,6 +315,7 @@ async function openWhere(r) {
     f.certificate && f.certificate !== "U" ? (/^\d+$/.test(f.certificate) ? "-" + f.certificate : f.certificate) : ""] : [dateText(r)];
   sheet(...hero(r, f),
     el("div", {className: "tags facts"}, note(f || r), ...facts.filter(Boolean).map(chip), ...(f?.genres || []).map(chip)),
+    wishButton({...r, ...(f ? {title: f.title, year: f.year, poster: f.poster} : {})}, !!f?.wished),
     videos.length ? button(videos[0].kind === "Bande-annonce" ? "Voir la bande-annonce" : "Voir la vidéo", "wide pri play",
       () => playVideo(videos[0], stage), "play") : "",
     stage,
@@ -362,6 +363,22 @@ async function loadPeople(query, box, current) {
   if (!current()) return;
   box.replaceChildren(...(d.items.length ? [section("Réalisateurs, acteurs",
     el("div", {className: "cast"}, ...d.items.map(x => face(x, x.job))))] : []));
+}
+function wishButton(r, on) {
+  const label = () => on ? "Dans ma liste, retirer" : "Ajouter à ma liste";
+  const b = button(label(), "wide", guard(async () => {
+    await api("/api/wish", {type: r.type, id: r.id, title: r.title, year: r.year, poster: r.poster, on: !on});
+    on = !on; b.textContent = label(); toast(on ? "Ajouté à ta liste" : "Retiré de ta liste");
+    loadWish();
+  }));
+  return b;
+}
+async function loadWish() {
+  try {
+    const d = await api("/api/wish");
+    $("#wishBlock").hidden = !d.items.length;
+    $("#wishRail").replaceChildren(...d.items.map(tile));
+  } catch { $("#wishBlock").hidden = true; }
 }
 function seenButton(r) {
   const b = button(r.seen ? "Le proposer à nouveau" : "Déjà vu, ne plus proposer", "wide", guard(async () => {
@@ -1219,6 +1236,7 @@ async function loadHome() {
   loadRecent();
   loadHomeSoon();
   loadGreat();
+  loadWish();
   const key = period + source, known = releaseCache.get(key);
   if (known) drawHome(known);
   else {
