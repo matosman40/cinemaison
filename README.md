@@ -16,6 +16,22 @@ Les notes viennent des [jeux de données non commerciaux d'IMDb](https://develop
 téléchargés chaque semaine, pour un usage personnel uniquement. Information courtesy of IMDb
 (https://www.imdb.com). Used with permission.
 
+## Programme TV et sport
+
+L'onglet **TV** affiche le programme des chaînes Canal+, Canal+ Sport, beIN SPORTS, Eurosport, Ligue 1+,
+documentaires, Ciné+ et TNT, sur 5 jours : en ce moment, Formule 1, moto, foot, rugby, tennis, basket,
+documentaires et films. **Favoris** permet de suivre une équipe, un sport ou une émission et de choisir
+les chaînes. Avec les notifications réglées, un rappel arrive 30 minutes avant un favori.
+
+Le programme vient du service gratuit [XML TV Fr](https://xmltvfr.fr) (téléchargé au plus deux fois par
+jour). Une autre adresse XMLTV peut être saisie dans Réglages > Programme TV.
+
+## Supprimer des films JDownloader
+
+Les fichiers que Radarr ne suit pas sont protégés par défaut. Pour les supprimer : autorise-les depuis la
+fiche du film, active « Suppression réelle » dans les réglages, et dans Plex active
+« Autoriser la suppression de médias ». Il n'y a pas de corbeille pour ces fichiers.
+
 ## Mes films : faire le tri
 
 Tous les films du serveur (y compris ceux hors Radarr), avec les notes IMDb, TMDB, Rotten Tomatoes et Metacritic quand elles existent. Tri par note, date de sortie, date d'ajout, dernier visionnage, taille, durée ou titre ; recherche par titre, acteur principal, réalisateur, genre ou année ; filtres « mal notés », « jamais vus », « doublons », etc. Chaque fiche propose les critiques disponibles et des liens vers IMDb, AlloCiné et SensCritique.

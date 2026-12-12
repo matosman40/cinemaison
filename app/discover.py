@@ -186,35 +186,46 @@ def present(cfg, kind, results):
 
 
 def releases(q):
-    """Sorties du jour ou des 7 derniers jours : cinéma, VOD ou abonnements."""
+    """Films et séries : tendances, cinéma, VOD, plateformes ou mes abonnements."""
     cfg = core.config()
     if not cfg["tmdb_key"]:
         raise RuntimeError("Saisis la clé TMDB dans les réglages.")
-    days = 1 if q.get("period") == "day" else 7
-    source = q.get("source") if q.get("source") in ("cinema", "vod", "abos") else "cinema"
+    period = "day" if q.get("period") == "day" else "week"
+    sources = ("tendances", "cinema", "vod", "plateformes", "abos")
+    source = q.get("source") if q.get("source") in sources else "tendances"
     today = datetime.date.today()
-    start, end = (today - datetime.timedelta(days - 1)).isoformat(), today.isoformat()
+    start = (today - datetime.timedelta(0 if period == "day" else 6)).isoformat()
+    end = today.isoformat()
     key = (start, end, source, cfg["region"], tuple(cfg["providers"]), cfg["tmdb_key"])
     hit = _releases.get(key)
     if hit and time.time() - hit[0] < 1800:
         return hit[1]
 
     common = {"language": "fr-FR", "include_adult": "false", "sort_by": "popularity.desc"}
-    subscribed = {"watch_region": cfg["region"], "with_watch_monetization_types": "flatrate",
-                  "with_watch_providers": "|".join(map(str, cfg["providers"]))}
     movie = {**common, "region": cfg["region"], "release_date.gte": start, "release_date.lte": end}
-    if source == "abos":
-        if not cfg["providers"]:
-            raise RuntimeError("Active au moins un abonnement dans les réglages.")
-        movie.update(subscribed)
+    show = {**common, "timezone": "Europe/Paris", "air_date.gte": start, "air_date.lte": end}
+    if source == "tendances":
+        films = core.tmdb(cfg, f"/trending/movie/{period}", language="fr-FR")
+        series = core.tmdb(cfg, f"/trending/tv/{period}", language="fr-FR")
     else:
-        movie["with_release_type"] = "2|3" if source == "cinema" else "4"
-    films, rated = present(cfg, "movie", core.tmdb(cfg, "/discover/movie", **movie).get("results", []))
-    series = []
-    if source == "abos":                       # séries ayant diffusé un épisode sur la période
-        data = core.tmdb(cfg, "/discover/tv", **common, **subscribed, timezone="Europe/Paris",
-                         **{"air_date.gte": start, "air_date.lte": end})
-        series = present(cfg, "tv", data.get("results", []))[0]
+        if source == "cinema":
+            movie["with_release_type"] = "2|3"
+            show = {**common, "first_air_date.gte": start, "first_air_date.lte": end}
+        elif source == "vod":
+            movie["with_release_type"] = "4"
+            show.update(watch_region=cfg["region"], with_watch_monetization_types="rent|buy")
+        else:
+            streaming = {"watch_region": cfg["region"], "with_watch_monetization_types": "flatrate"}
+            if source == "abos":
+                if not cfg["providers"]:
+                    raise RuntimeError("Active au moins un abonnement dans les réglages.")
+                streaming["with_watch_providers"] = "|".join(map(str, cfg["providers"]))
+            movie.update(streaming)
+            show.update(streaming)
+        films = core.tmdb(cfg, "/discover/movie", **movie)
+        series = core.tmdb(cfg, "/discover/tv", **show)
+    films, rated = present(cfg, "movie", films.get("results", []))
+    series = present(cfg, "tv", series.get("results", []))[0]
     out = {"movies": films, "series": series, "rated": rated, "start": start, "end": end}
     _releases[key] = (time.time(), out)
     return out

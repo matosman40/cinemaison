@@ -55,6 +55,8 @@ DEFAULTS = {
     "radarr_profile": 0,         # ajout à Radarr : profil (0 = le premier)
     "radarr_root": "",           # et dossier (vide = le premier)
     "monthly_report": True,      # bilan mensuel par notification
+    "tv_url": "",                # programme TV au format XMLTV (vide = XML TV Fr)
+    "tv_alerts": True,           # rappel avant un programme favori
 }
 KIDS_GENRES = {"familial", "family", "famille", "jeunesse", "children", "kids", "enfants"}
 KIDS_RATINGS = {"g", "tv-y", "tv-y7", "tv-g"}

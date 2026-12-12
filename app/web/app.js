@@ -259,8 +259,26 @@ function drawBar() {
 }
 function togglePick(m) { picked.has(m.id) ? picked.delete(m.id) : picked.add(m.id); drawBar(); }
 
+async function allowUnmanaged() {
+  if (!confirm("Autoriser la suppression des fichiers que Radarr et Sonarr ne suivent pas ?\n\nIls sont effacés par Plex, sans corbeille. Dans Plex, l'option « Autoriser la suppression de médias » doit être activée.")) return false;
+  await api("/api/config", {delete_unmanaged: true});
+  await refresh(); await loadLibrary(); ser = null;
+  toast("Autorisé. Tu peux maintenant cocher ces films.");
+  return true;
+}
+function drawHelp() {
+  const blocked = lib.movies.filter(m => m.blocked.startsWith("Hors Radarr")).length;
+  const steps = [];
+  if (blocked) steps.push(el("p", {textContent: `${blocked} film(s) ne sont pas suivis par Radarr : ils ne peuvent pas être cochés.`}),
+    button("Autoriser leur suppression", "wide pri", guard(allowUnmanaged)));
+  if (!lib.live) steps.push(el("p", {textContent: "Mode simulation : le bouton « Simuler » n'efface rien. Pour supprimer vraiment, active « Suppression réelle »."}),
+    button("Ouvrir les réglages", "wide", () => open_("settings")));
+  steps.push(el("p", {className: "mut", textContent: "Pour supprimer : coche le rond à droite du film, puis touche le bouton rouge en bas."}));
+  $("#libHelp").replaceChildren(el("div", {className: "panel"}, ...steps));
+}
 function drawLibrary() {
   if (!lib) return;
+  drawHelp();
   const list = libFiltered(), total = lib.movies.reduce((a, m) => a + m.size, 0);
   $("#libSummary").textContent = `${lib.movies.length} film(s), ${gb(total)}` + (lib.live ? "" : ". Mode simulation : rien ne sera effacé.");
   const names = {title: ["A à Z", "Z à A"], released: ["Plus anciens", "Plus récents"], added: ["Plus anciens", "Plus récents"], lastView: ["Plus anciens", "Plus récents"], size: ["Plus petits", "Plus gros"], minutes: ["Plus courts", "Plus longs"]};
@@ -300,8 +318,12 @@ async function openMovie(m) {
         el("div", {className: "links"}, ...d.links.map(l => el("a", {href: l.url, target: "_blank", rel: "noopener noreferrer", textContent: "Voir sur " + l.name}))));
     } catch (e) { load.disabled = false; load.textContent = "Réessayer les critiques"; toast(e.message); }
   });
-  const select = button(picked.has(m.id) ? "Retirer de la sélection" : "Sélectionner pour suppression", "wide pri", () => { togglePick(m); closeSheet(); drawLibrary(); });
-  select.disabled = !!m.blocked;
+  const select = m.blocked.startsWith("Hors Radarr")
+    ? button("Autoriser à le supprimer", "wide pri", guard(async () => {
+        if (await allowUnmanaged()) openMovie(lib.movies.find(x => x.id === m.id) || m);
+      }))
+    : button(picked.has(m.id) ? "Retirer de la sélection" : "Sélectionner pour suppression", "wide pri", () => { togglePick(m); closeSheet(); drawLibrary(); });
+  select.disabled = m.blocked && !m.blocked.startsWith("Hors Radarr");
   const keep = button(m.kept ? "Ne plus garder" : "Garder ce film", "wide", guard(async () => {
     await api("/api/protect", {key: "movie:" + m.id, title: m.title, on: !m.kept});
     closeSheet(); await refresh(); await loadLibrary();
@@ -432,6 +454,100 @@ $("#sagaStart").onclick = guard(async () => {
     el("div", {className: "rail"}, ...s.missing.map(tile)))) : [empty("Aucune saga commencée ne manque de films.")]));
 });
 
+/* ---------- programme TV ---------- */
+let tvTheme = "live", tvDay = 0, tvData = null, tvTicket = 0, tvTimer = 0;
+const hour = t => new Date(t * 1000).toLocaleTimeString("fr-FR", {hour: "2-digit", minute: "2-digit"});
+const weekday = t => new Date(t * 1000).toLocaleDateString("fr-FR", {weekday: "long", day: "numeric", month: "long"});
+function tvDays() {
+  $("#tvDays").replaceChildren(...[0, 1, 2, 3, 4].map(n => {
+    const label = n === 0 ? "Aujourd'hui" : n === 1 ? "Demain" : new Date(Date.now() + n * 86400000).toLocaleDateString("fr-FR", {weekday: "short", day: "numeric"});
+    const b = el("button", {type: "button", textContent: label, ariaPressed: n === tvDay});
+    b.onclick = () => { tvDay = n; tvDays(); loadTv(); };
+    return b;
+  }));
+}
+async function loadTv() {
+  const ticket = ++tvTicket, query = $("#tvQuery").value.trim();
+  clearTimeout(tvTimer);
+  $("#tvDays").hidden = tvTheme === "live" || tvTheme === "fav" || !!query;
+  if (!tvData) $("#tvList").replaceChildren(el("div", {className: "row sk tall"}), el("div", {className: "row sk tall"}));
+  let d;
+  try { d = await api("/api/tv?" + new URLSearchParams({theme: tvTheme, day: tvDay, q: query})); }
+  catch (e) { return $("#tvList").replaceChildren(empty(e.message)); }
+  if (ticket !== tvTicket) return;
+  tvData = d;
+  if (d.loading) {
+    $("#tvInfo").textContent = "Téléchargement du programme, une à deux minutes la première fois…";
+    tvTimer = setTimeout(() => { if (tab === "tv") loadTv(); }, 5000);
+    return;
+  }
+  $("#tvInfo").textContent = d.updated ? `${d.total} programme(s)` + (d.total > d.items.length ? `, les ${d.items.length} premiers affichés` : "") + `. Mis à jour le ${d.updated}.` : "";
+  let day = "";
+  const nodes = [];
+  for (const p of d.items) {
+    const label = weekday(p.start);
+    if (!p.live && label !== day) { day = label; nodes.push(el("h4", {textContent: label})); }
+    nodes.push(tvRow(p));
+  }
+  const none = tvTheme === "fav" && !d.words.length ? "Aucun favori pour le moment. Touche « Favoris » pour ajouter une équipe ou un sport."
+    : d.error ? "Programme indisponible : " + d.error : "Rien à afficher avec ce choix.";
+  $("#tvList").replaceChildren(...(nodes.length ? nodes : [empty(none)]));
+}
+function tvRow(p) {
+  const bar = p.live ? el("progress", {max: p.stop - p.start, value: Date.now() / 1000 - p.start, ariaLabel: "Avancement"}) : "";
+  const row = el("button", {type: "button", className: "prog" + (p.favorite ? " fav" : "")},
+    el("span", {className: "time"}, hour(p.start), el("small", {textContent: hour(p.stop)})),
+    el("span", {className: "info"}, el("b", {textContent: p.title}), p.sub ? el("span", {textContent: p.sub}) : "",
+      el("small", {textContent: p.channel + (p.live ? ", en cours" : "") + (p.replay ? ", rediffusion" : "")}), bar));
+  row.onclick = () => {
+    const word = el("input", {value: p.title.split(":")[0].trim(), maxLength: 60, ariaLabel: "Mot à suivre"});
+    sheet(el("div", {className: "gap"}), el("h2", {textContent: p.title}), p.sub ? el("p", {textContent: p.sub}) : "",
+      el("p", {className: "mut", textContent: `${p.channel}, ${weekday(p.start)} de ${hour(p.start)} à ${hour(p.stop)}`}),
+      p.category ? el("div", {className: "tags"}, chip(p.category)) : "", el("p", {textContent: p.desc}),
+      el("label", {className: "f", textContent: "Suivre une équipe, un sport ou une émission"}), word,
+      button("Ajouter aux favoris", "wide pri", guard(async () => {
+        await saveFav({words: [...tvData.words, word.value]});
+        closeSheet(); toast("Ajouté aux favoris"); loadTv();
+      })));
+  };
+  return row;
+}
+async function saveFav(change) {
+  const d = await api("/api/tv/favorites", change);
+  tvData.words = d.words;
+}
+function favSheet() {
+  if (!tvData) return;
+  const input = el("input", {placeholder: "Ton équipe, un sport, une émission", maxLength: 60, ariaLabel: "Nouveau favori"});
+  const add = guard(async word => {
+    if (!word.trim()) return;
+    await saveFav({words: [...tvData.words, word]}); favSheet(); loadTv();
+  });
+  const ideas = ["Formule 1", "MotoGP", "Ligue des champions", "Top 14", "Premier League", "Équipe de France", "Roland-Garros", "NBA"]
+    .filter(w => !tvData.words.some(x => plain(x) === plain(w)));
+  const channels = tvData.channels.map(c => {
+    const box = el("input", {type: "checkbox", checked: !c.hidden});
+    box.onchange = guard(async () => {
+      c.hidden = !box.checked;
+      await saveFav({hidden: tvData.channels.filter(x => x.hidden).map(x => x.id)}); loadTv();
+    });
+    return el("label", {className: "sw"}, c.name, box);
+  });
+  sheet(el("div", {className: "gap"}), el("h2", {textContent: "Mes favoris"}),
+    el("p", {className: "mut", textContent: "Tout programme dont le titre contient un de ces mots apparaît dans « Mes favoris », avec un rappel si les notifications sont réglées."}),
+    el("div", {className: "tags"}, ...tvData.words.map(w => button(w, "", guard(async () => {
+      await saveFav({words: tvData.words.filter(x => x !== w)}); favSheet(); loadTv();
+    }), "close"))),
+    input, button("Ajouter", "wide pri", () => add(input.value)),
+    el("h4", {textContent: "Idées"}), el("div", {className: "tags"}, ...ideas.map(w => button(w, "", () => add(w)))),
+    el("details", {}, el("summary", {textContent: `Choisir les chaînes (${tvData.channels.length})`}), ...channels));
+}
+$("#favManage").onclick = favSheet;
+document.querySelectorAll("#tvTheme button").forEach(b => b.onclick = () => { tvTheme = b.dataset.v; segment($("#tvTheme"), tvTheme); loadTv(); });
+let tvTyping = 0;
+$("#tvQuery").oninput = () => { clearTimeout(tvTyping); tvTyping = setTimeout(loadTv, 300); };
+tvDays();
+
 /* ---------- séries, saison par saison ---------- */
 let ser = null, libKind = "movies", serPreset = "all";
 const pickedSeasons = new Set();
@@ -520,22 +636,25 @@ $("#famNext").onclick = () => { famShown += 60; drawFamily(); };
 $("#famOut").onclick = guard(async () => { await api("/api/logout", {}); location.reload(); });
 
 /* ---------- accueil : sorties du jour et de la semaine ---------- */
-let period = "week", source = "cinema", hTicket = 0;
+let period = "week", source = "tendances", hTicket = 0;
 async function loadHome() {
   const ticket = ++hTicket;
   $("#homeMovies").replaceChildren(...skeletons(4));
   $("#homeSeries").replaceChildren(...skeletons(4));
-  $("#seriesBlock").hidden = source !== "abos";
   $("#hero").replaceChildren(el("div", {className: "hero sk"}));
   let d;
   try { d = await api(`/api/releases?period=${period}&source=${source}`); }
   catch (e) {
     if (ticket !== hTicket) return;
-    $("#hero").replaceChildren(); $("#seriesBlock").hidden = true;
+    $("#hero").replaceChildren(); $("#homeSeries").replaceChildren();
     return $("#homeMovies").replaceChildren(empty(e.message));
   }
   if (ticket !== hTicket) return;
   const when = period === "day" ? "aujourd'hui" : "ces 7 derniers jours";
+  const titles = {tendances: ["Films qui montent", "Séries qui montent"], cinema: ["Films au cinéma", "Nouvelles séries"],
+    vod: ["Films en VOD", "Nouveaux épisodes en VOD"], plateformes: ["Films sur les plateformes", "Épisodes sur les plateformes"],
+    abos: ["Films dans mes abonnements", "Épisodes dans mes abonnements"]}[source];
+  $("#moviesTitle").textContent = titles[0]; $("#seriesTitle").textContent = titles[1];
   const best = [...d.movies, ...d.series].find(r => r.backdrop);
   if (best) {
     const h = el("button", {type: "button", className: "hero"}, picture(best.backdrop, ""),
@@ -543,8 +662,8 @@ async function loadHome() {
     h.onclick = () => openWhere(best);
     $("#hero").replaceChildren(h);
   } else $("#hero").replaceChildren();
-  $("#homeMovies").replaceChildren(...(d.movies.length ? d.movies.map(tile) : [empty("Aucun film sorti " + when + ".")]));
-  $("#homeSeries").replaceChildren(...(d.series.length ? d.series.map(tile) : [empty("Aucun nouvel épisode " + when + ".")]));
+  $("#homeMovies").replaceChildren(...(d.movies.length ? d.movies.map(tile) : [empty("Aucun film " + when + ".")]));
+  $("#homeSeries").replaceChildren(...(d.series.length ? d.series.map(tile) : [empty("Aucune série " + when + ".")]));
 }
 function segment(box, value) {
   box.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === value));
@@ -803,6 +922,7 @@ async function start() {
 $("#close").onclick = closeSheet;
 $("#sheet").onclick = e => { if (e.target.id === "sheet") closeSheet(); };
 $("#freeUp").onclick = () => open_("clean");
+$("#gear").onclick = () => open_("settings");
 $("#setupHome button").onclick = () => open_("settings");
 document.querySelectorAll("[data-browse]").forEach(b => b.onclick = guard(() => browse(b.dataset.browse, $("#bin-" + b.dataset.browse).value)));
 $("#test").onclick = guard(async () => {
@@ -843,6 +963,7 @@ function open_(name) {
   document.startViewTransition ? document.startViewTransition(swap) : swap();
   if (name === "settings") fillSettings();
   if (name === "where") initDiscover();
+  if (name === "tv") loadTv();
   if (name === "films") libKind === "movies" ? lib || loadLibrary() : ser || loadSeries();
 }
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => open_(b.dataset.tab));

@@ -14,6 +14,7 @@ import urllib.request
 import core
 import discover
 import library
+import tv
 
 # facultatif : impose le mot de passe ; sinon il est créé à la première ouverture
 ENV_PASSWORD = os.environ.get("APP_PASSWORD", "")
@@ -102,6 +103,7 @@ def scheduler():
         try:
             cfg = core.config()
             core.monthly_report(cfg)
+            tv.alerts(cfg)
             if due(cfg, core._load("last_auto.json", 0), time.time()):
                 if background(scheduled=True):
                     core._save("last_auto.json", time.time())
@@ -181,6 +183,8 @@ class Handler(BaseHTTPRequestHandler):
             q = {k: v[0] for k, v in parse_qs(url.query).items()}
             if url.path == "/api/family":
                 self.reply(200, library.family())
+            elif url.path == "/api/tv":
+                self.reply(200, tv.guide(q))
             elif url.path == "/api/sagas":
                 self.reply(200, library.sagas())
             elif url.path == "/api/radarr-options":
@@ -266,6 +270,9 @@ class Handler(BaseHTTPRequestHandler):
                 code = str(body.get("family_code", ""))
                 if code not in ("", "********") and (len(code) < 6 or check_password(code)):
                     return self.reply(400, {"error": "Code famille : 6 caractères minimum, différent du mot de passe."})
+                address = str(body.get("tv_url", "")).strip()
+                if address and not address.startswith(("http://", "https://")):
+                    return self.reply(400, {"error": "Adresse du programme TV : elle doit commencer par http."})
                 was_live = core.config()["live"]
                 wants_live = bool(body.get("live", was_live))
                 core.save_config({**body, "live": wants_live and was_live})
@@ -306,6 +313,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, {"started": background()})
             elif self.path == "/api/delete":
                 self.reply(200, {"started": background(keys=set(body["keys"]))})
+            elif self.path == "/api/tv/favorites":
+                self.reply(200, tv.set_favorites(body.get("words"), body.get("hidden")))
             elif self.path == "/api/radarr/add":
                 self.reply(200, core.radarr_add(body["id"]))
             elif self.path == "/api/series/delete":

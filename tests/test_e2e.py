@@ -103,6 +103,8 @@ class Fake(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             return self.wfile.write(data)
+        if p.startswith("/tmdb/trending/"):
+            return self.send({"results": []})
         if p == "/tmdb/discover/movie":
             return self.send({"total_pages": 1, "results": [
                 {"id": 102, "title": "SurCanal", "release_date": "2020-01-01"},
@@ -250,7 +252,9 @@ def main():
 
     # sorties : cinéma sans séries, abonnements avec nouveaux épisodes
     r = discover.releases({"period": "week", "source": "cinema"})
-    assert [m["title"] for m in r["movies"]] == ["SurCanal", "Mieux"] and r["series"] == [], r
+    assert [m["title"] for m in r["movies"]] == ["SurCanal", "Mieux"] and [x["title"] for x in r["series"]] == ["Episode"], r
+    for source in ("tendances", "vod", "plateformes"):
+        assert "movies" in discover.releases({"source": source}), source
     r = discover.releases({"period": "day", "source": "abos"})
     assert r["start"] == r["end"] and [x["title"] for x in r["series"]] == ["Episode"], r
     assert r["movies"][1]["imdb"] == 8.4
@@ -377,6 +381,43 @@ def main():
     found = library.sagas()
     assert [(s["name"], s["have"], s["total"]) for s in found] == [("Saga", 1, 2)], found
 
+    # programme TV : familles de chaînes, thèmes, favoris et rappel
+    import tv
+    assert [tv.group_of(n) for n in ("Canal+", "Canal+ Sport 360", "Canal+ Docs", "beIN SPORTS 1", "Ciné+ Frisson",
+                                     "Canal J", "Canal 32")] == ["canal", "sport", "docs", "bein", "cine", "", ""]
+    when = lambda s: time.strftime("%Y%m%d%H%M%S +0000", time.gmtime(time.time() + s))
+    shows = [("sp", -600, 3600, "Formule 1 : Grand Prix", "Sport automobile", ""),
+             ("sp", 900, 3600, "Rugby : Top 14", "Sport", ""), ("doc", 300, 3600, "La vie des loups", "Documentaire", ""),
+             ("x", 300, 3600, "Chaîne ignorée", "Sport", ""), ("sp", -9000, -8000, "Terminé", "Sport", ""),
+             ("sp", 1000, 3600, "Rugby : Top 14", "Sport", "<previously-shown/>")]
+    xml = ("<tv>" + "".join(f'<channel id="{i}"><display-name>{n}</display-name></channel>' for i, n in
+                            (("sp", "Canal+ Sport"), ("doc", "Planète+"), ("x", "Autre")))
+           + "".join(f'<programme channel="{c}" start="{when(a)}" stop="{when(b)}"><title>{t_}</title>'
+                     f'<category>{k}</category>{extra}</programme>' for c, a, b, t_, k, extra in shows) + "</tv>")
+    import gzip
+    feed = os.path.join(core.DATA_DIR, "epg.xml.gz")
+    with gzip.open(feed, "wt", encoding="utf-8") as f:
+        f.write(xml)
+    assert tv.stamp("20261212210000 +0100") == tv.stamp("20261212200000 +0000") == 1797105600
+    core.save_config({"tv_url": "file://" + feed})
+    assert tv.refresh(force=True), tv.load()
+    names = lambda **q: [p["title"] for p in tv.guide(q)["items"]]
+    assert names(theme="live") == ["Formule 1 : Grand Prix"]
+    assert names(theme="f1") == ["Formule 1 : Grand Prix"] and "La vie des loups" in names(theme="docs")
+    assert "Chaîne ignorée" not in names(theme="all") and "Terminé" not in names(theme="all")
+    tv.set_favorites(words=["rugby", "Rugby", "x"])
+    assert tv.favorites()["words"] == ["Rugby"] and names(theme="fav") == ["Rugby : Top 14"] * 2
+    assert names(q="loups") == ["La vie des loups"]
+    mails = []
+    original, core.notify = core.notify, lambda cfg, title, message: mails.append(message) or True
+    core.save_config({"ntfy_url": "http://exemple.invalid/x"})
+    assert tv.alerts(core.config()) == 1 and "Canal+ Sport : Rugby" in mails[0], mails
+    assert tv.alerts(core.config()) == 0, "un seul rappel"
+    core.notify = original
+    tv.set_favorites(words=[], hidden=["sp"])
+    assert names(theme="f1") == []
+    core.save_config({"ntfy_url": "", "tv_url": ""})
+
     # fiche détaillée
     core.save_config({"live": False})
     core.set_protected("movie:2", "SurCanal", False)
@@ -496,7 +537,7 @@ def main():
     assert status("/api/family", headers=fam)[0] == 200
     assert status("/api/family/keep", {"id": "3", "name": "Léo"}, fam)[0] == 200
     assert "gardé par Léo" in core.protected()["movie:3"]
-    for path in ("/api/state", "/api/library", "/api/diagnostic", "/api/series", "/api/reviews?k=1"):
+    for path in ("/api/state", "/api/tv", "/api/library", "/api/diagnostic", "/api/series", "/api/reviews?k=1"):
         assert status(path, headers=fam)[0] == 403, path
     for path in ("/api/config", "/api/library/delete", "/api/series/delete", "/api/version/delete",
                  "/api/protect", "/api/delete", "/api/scan", "/api/password"):

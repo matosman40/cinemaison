@@ -199,3 +199,20 @@ progress::-moz-progress-bar{background:var(--accent)}
 .swipebar button{padding:0 6px}
 .sagas{margin:0 0 10px}
 #sheetBody .rail{margin:0 -20px;padding:2px 20px}
+
+.round{width:46px;padding:0;display:grid;place-items:center;border-radius:50%;background:var(--surface)}
+/* programme TV */
+#tvList h4{text-transform:none}
+#tvList h4::first-letter{text-transform:uppercase}
+.prog{display:flex;gap:12px;width:100%;margin-bottom:8px;padding:12px 14px;text-align:left;background:var(--surface);border-radius:16px;font-weight:400;content-visibility:auto;contain-intrinsic-size:auto 76px}
+.prog.fav{box-shadow:inset 3px 0 0 var(--accent)}
+.prog .time{flex:none;width:46px;font-family:var(--display);font-weight:700}
+.prog .time small{display:block;font:400 12px system-ui,sans-serif;color:var(--mut)}
+.prog .info{display:flex;flex-direction:column;gap:2px;font-size:14px}
+.prog .info b{font-size:15px}
+.prog .info small{color:var(--mut)}
+.prog progress{height:4px;margin:6px 0 0}
+#sheetBody .tags button{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 12px;font-size:14px}
+#sheetBody .tags button svg{width:16px;height:16px}
+#sheetBody input:not([type]){margin-top:10px}
+#libHelp .panel p:first-child{margin-top:0}
