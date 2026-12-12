@@ -51,6 +51,10 @@ DEFAULTS = {
     "allow_permanent": False,    # suppression réelle même sans corbeille Radarr / Sonarr
     "protect_kids": True,        # les titres jeunesse ne sont jamais proposés
     "family_code": "",           # second code : voir les films et demander à les garder
+    "soon_collection": False,    # collection Plex « Bientôt supprimés »
+    "radarr_profile": 0,         # ajout à Radarr : profil (0 = le premier)
+    "radarr_root": "",           # et dossier (vide = le premier)
+    "monthly_report": True,      # bilan mensuel par notification
 }
 KIDS_GENRES = {"familial", "family", "famille", "jeunesse", "children", "kids", "enfants"}
 KIDS_RATINGS = {"g", "tv-y", "tv-y7", "tv-g"}
@@ -824,9 +828,96 @@ def _scan(cfg):
         i["days_left"] = max(0, -int(-wait // 86400))
     items.sort(key=lambda i: (pending[i["key"]], i["title"]))
     _save("pending.json", pending)
+    try:
+        soon_collection(cfg, scanner.plex, items)
+    except (RuntimeError, KeyError) as e:             # jamais bloquant
+        scanner.notes.add(f"Collection « {SOON} » non mise à jour : {e}")
     _save("scan.json", {"time": time.strftime("%d/%m/%Y %H:%M"), "items": items,
                         "notes": sorted(scanner.notes)[:200]})
     return scanner, items
+
+
+SOON = "Bientôt supprimés"
+
+
+def soon_collection(cfg, plex, items):
+    """Tient à jour, dans Plex, la liste des films que le prochain nettoyage emportera."""
+    ours = _load("soon.json", {})          # section -> identifiant des collections créées ici
+    wanted = {}
+    if cfg["live"] and cfg["auto"] and cfg["soon_collection"]:
+        for i in items:
+            if i["key"].startswith("movie:") and i.get("section"):
+                wanted.setdefault(str(i["section"]), []).append(i["key"].split(":", 1)[1])
+    if not wanted and not ours:
+        return
+    machine = plex.call("/identity")["machineIdentifier"]
+    uri = lambda ids: f"server://{machine}/com.plexapp.plugins.library/library/metadata/{','.join(ids)}"
+    for section in sorted(set(ours) | set(wanted)):
+        existing = {str(x["ratingKey"]): x for x in
+                    plex.call(f"/library/sections/{section}/collections").get("Metadata", [])}
+        key = ours.get(section)
+        if key not in existing:
+            key = None
+            ours.pop(section, None)
+        ids = wanted.get(section, [])
+        if not ids:
+            if key:                        # supprime la collection, jamais les films
+                plex.call(f"/library/collections/{key}", method="DELETE")
+                ours.pop(section)
+        elif not key:
+            made = plex.call("/library/collections", method="POST", type=1, title=SOON, smart=0,
+                             sectionId=section, uri=uri(ids)).get("Metadata", [])
+            if made:
+                ours[section] = str(made[0]["ratingKey"])
+        else:
+            current = {str(m["ratingKey"]) for m in
+                       plex.call(f"/library/collections/{key}/children").get("Metadata", [])}
+            added = [i for i in ids if i not in current]
+            if added:
+                plex.call(f"/library/collections/{key}/items", method="PUT", uri=uri(added))
+            for gone in current - set(ids):
+                plex.call(f"/library/collections/{key}/items/{gone}", method="DELETE")
+    _save("soon.json", ours)
+
+
+def monthly_report(cfg):
+    """Une notification par mois : ce qui a été libéré et ce qui attend."""
+    month = time.strftime("%Y-%m")
+    previous = _load("report.json", "")
+    if previous == month:
+        return False
+    _save("report.json", month)
+    if not previous or not cfg["monthly_report"] or not cfg["ntfy_url"]:
+        return False                        # pas de bilan le jour de l'installation
+    gone = [h for h in _load("history.json", [])
+            if time.strftime("%Y-%m", time.localtime(h["time"])) == previous]
+    waiting = last_scan()["items"]
+    return notify(cfg, "PlexNettoyeur : bilan du mois",
+                  f"{len(gone)} suppression(s), {sum(h['size'] for h in gone) / 1e9:.1f} Go libérés.\n"
+                  f"{len(waiting)} titre(s) en attente, {sum(i['size'] for i in waiting) / 1e9:.1f} Go.")
+
+
+def radarr_options():
+    client = arr_client("radarr")
+    return {"profiles": [{"id": p["id"], "name": p["name"]} for p in client.call("GET", "qualityprofile")],
+            "roots": [r["path"] for r in client.call("GET", "rootfolder")]}
+
+
+def radarr_add(tmdb_id):
+    """Ajoute un film à Radarr et lance sa recherche."""
+    cfg, client, tmdb_id = config(), arr_client("radarr"), int(tmdb_id)
+    if client.call("GET", "movie", tmdbId=tmdb_id):
+        raise RuntimeError("Ce film est déjà dans Radarr.")
+    movie = client.call("GET", "movie/lookup/tmdb", tmdbId=tmdb_id)
+    options = radarr_options()
+    profile = cfg["radarr_profile"] or (options["profiles"] or [{}])[0].get("id")
+    root = cfg["radarr_root"] or (options["roots"] or [""])[0]
+    if not (movie and profile and root):
+        raise RuntimeError("Radarr n'a ni profil de qualité ni dossier configuré.")
+    client.call("POST", "movie", {**movie, "qualityProfileId": profile, "rootFolderPath": root,
+                                  "monitored": True, "addOptions": {"searchForMovie": True}})
+    log(f"Ajouté à Radarr : {movie.get('title', tmdb_id)}")
+    return {"ok": True, "title": movie.get("title", "")}
 
 
 def notify(cfg, title, message):

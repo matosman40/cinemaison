@@ -14,6 +14,7 @@ from urllib.parse import parse_qs, urlsplit
 CALLS = []          # requêtes qui modifient quelque chose
 OLD = int(time.time()) - 30 * 86400
 PLAYING = []        # lectures en cours, tous comptes confondus
+SOON_EXISTS = []    # collection déjà créée dans Plex
 
 
 def media(path):
@@ -108,6 +109,20 @@ class Fake(BaseHTTPRequestHandler):
                 {"id": 900, "title": "Mieux", "release_date": "2024-05-02"}]})
         if p == "/tmdb/discover/tv":
             return self.send({"total_pages": 1, "results": [{"id": 901, "name": "Episode"}]})
+        if p == "/identity":
+            return mc(machineIdentifier="abc")
+        if p == "/library/sections/1/collections":
+            made = any(c[0] == "POST" and c[1] == "/library/collections" for c in CALLS)
+            return mc(Metadata=[{"ratingKey": 555}] if made or SOON_EXISTS else [])
+        if p == "/radarr/api/v3/qualityprofile":
+            return self.send([{"id": 4, "name": "HD"}])
+        if p == "/radarr/api/v3/movie/lookup/tmdb":
+            return self.send({"tmdbId": 900, "title": "Mieux"})
+        if p == "/tmdb/movie/101":
+            return self.send({"belongs_to_collection": {"id": 10}})
+        if p == "/tmdb/collection/10":
+            return self.send({"name": "Saga", "parts": [{"id": 101, "release_date": "2001-01-01"},
+                                                       {"id": 999, "release_date": "2003-01-01", "title": "Suite"}]})
         if p.startswith("/library/metadata/1,"):
             streams = [{"streamType": 2, "language": "Français"}, {"streamType": 2, "language": "Indonesia"}]
             return mc(Metadata=[{"ratingKey": int(k), "Media": [{"Part": [{"Stream": streams}]}]}
@@ -134,6 +149,8 @@ class Fake(BaseHTTPRequestHandler):
                 {"provider_id": 381, "provider_name": "Canal+"}] if on else []}}})
         if p == "/radarr/api/v3/tag":
             return self.send([])
+        if p == "/radarr/api/v3/movie" and q.get("tmdbId") == "900":
+            return self.send([])
         if p == "/radarr/api/v3/movie":
             return self.send([{"id": i, "tmdbId": 100 + i, "tags": [],
                                "hasFile": True, "movieFile": {"id": 700 + i, "size": 5000,
@@ -154,9 +171,12 @@ class Fake(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or 0)
         body = json.loads(self.rfile.read(length)) if length else None
         CALLS.append((self.command, urlsplit(self.path).path, body))
+        if self.command == "POST" and urlsplit(self.path).path == "/library/collections":
+            SOON_EXISTS.append(1)
+            return self.send({"MediaContainer": {"Metadata": [{"ratingKey": 555}]}})
         self.send({})
 
-    do_PUT = do_DELETE = change
+    do_PUT = do_DELETE = do_POST = change
 
     def log_message(self, *a):
         pass
@@ -322,6 +342,40 @@ def main():
     assert set(library.languages()) == {"1", "2", "3", "4", "5", "6", "7"}
     assert library.languages()["1"]["audio"] == ["Français", "Indonesia"]
     assert library.disk() == [{"path": "/data/films", "free": 5 * 10 ** 11, "total": 10 ** 12}], library.disk()
+
+    # collection « Bientôt supprimés » : créée puis retirée, sans toucher aux films
+    core.save_config({"live": True, "auto": True, "soon_collection": True, "rule_streaming": True,
+                      "delete_unmanaged": False})
+    CALLS.clear()
+    core.run()
+    assert ("POST", "/library/collections", None) in CALLS, CALLS
+    assert core._load("soon.json", {}) == {"1": "555"}
+    core.save_config({"soon_collection": False})
+    CALLS.clear()
+    core.run()
+    assert CALLS == [("DELETE", "/library/collections/555", None)], CALLS
+    CALLS.clear()
+
+    # ajout à Radarr et bilan du mois
+    assert core.radarr_add(900)["title"] == "Mieux"
+    assert CALLS[-1][0] == "POST" and CALLS[-1][2]["rootFolderPath"] == "/data/films" and CALLS[-1][2]["qualityProfileId"] == 4
+    CALLS.clear()
+    mails = []
+    original, core.notify = core.notify, lambda cfg, title, message: mails.append(message) or True
+    core.save_config({"ntfy_url": "http://exemple.invalid/x"})
+    core._save("report.json", "")
+    assert not core.monthly_report(core.config()), "pas de bilan à l'installation"
+    core._save("report.json", "2000-01")
+    core._save("history.json", [{"time": 946684800 + 86400 * 10, "title": "x", "size": 2 * 10 ** 9}])
+    assert core.monthly_report(core.config()) and "1 suppression(s), 2.0 Go" in mails[0], mails
+    assert not core.monthly_report(core.config())
+    core.notify = original
+    core.save_config({"ntfy_url": "", "live": False})
+
+    # sagas : un film manquant sur deux
+    library.forget_cache()
+    found = library.sagas()
+    assert [(s["name"], s["have"], s["total"]) for s in found] == [("Saga", 1, 2)], found
 
     # fiche détaillée
     core.save_config({"live": False})

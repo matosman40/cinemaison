@@ -1,7 +1,9 @@
 """Mes films : tout ce qui est sur le serveur, avec les notes, et la suppression à la main."""
+import datetime
 import os
 import time
 import urllib.parse
+from concurrent.futures import ThreadPoolExecutor
 
 import core
 import discover
@@ -515,3 +517,52 @@ def forget_cache():
         os.remove(os.path.join(core.DATA_DIR, "library.json"))
     except FileNotFoundError:
         pass
+
+
+# ---------- sagas incomplètes ----------
+
+_parts = {}
+
+
+def sagas():
+    """Sagas dont il manque des films déjà sortis."""
+    cfg = core.config()
+    if not cfg["tmdb_key"]:
+        raise RuntimeError("Saisis la clé TMDB dans les réglages.")
+    cards = [c for c in cached_movies()["movies"] if c["tmdbId"]]
+    have = {c["tmdbId"] for c in cards}
+    member = core._load("sagas.json", {})           # id TMDB du film -> id de saga (0 = aucune)
+
+    def lookup(tmdb_id):
+        try:
+            info = core.tmdb(cfg, f"/movie/{tmdb_id}", language="fr-FR")
+        except RuntimeError:
+            return tmdb_id, None
+        return tmdb_id, (info.get("belongs_to_collection") or {}).get("id", 0)
+
+    with ThreadPoolExecutor(8) as pool:
+        for tmdb_id, saga in pool.map(lookup, [i for i in have if str(i) not in member]):
+            if saga is not None:
+                member[str(tmdb_id)] = saga
+    core._save("sagas.json", member)
+
+    out, today = [], datetime.date.today().isoformat()
+    for saga in sorted({member.get(str(i)) for i in have} - {0, None}):
+        hit = _parts.get(saga)
+        if not hit or time.time() - hit[0] > 86400:
+            try:
+                hit = _parts[saga] = (time.time(), core.tmdb(cfg, f"/collection/{saga}", language="fr-FR"))
+            except RuntimeError:
+                continue
+        data = hit[1]
+        parts = [p for p in data.get("parts", []) if p.get("release_date") and p["release_date"] <= today]
+        missing = [p for p in parts if p["id"] not in have]
+        if missing and len(missing) < len(parts):
+            out.append({"name": data.get("name", "Saga"), "have": len(parts) - len(missing), "total": len(parts),
+                        "missing": [{"type": "movie", "id": p["id"], "title": p.get("title", ""),
+                                     "date": p["release_date"], "year": p["release_date"][:4],
+                                     "summary": p.get("overview", ""),
+                                     "poster": "https://image.tmdb.org/t/p/w342" + p["poster_path"]
+                                     if p.get("poster_path") else ""}
+                                    for p in sorted(missing, key=lambda p: p["release_date"])]})
+    return sorted(out, key=lambda s: len(s["missing"]))

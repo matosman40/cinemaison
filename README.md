@@ -22,6 +22,20 @@ Tous les films du serveur (y compris ceux hors Radarr), avec les notes IMDb, TMD
 
 La suppression à la sélection respecte le mode simulation, les titres gardés, les dossiers protégés, la lecture en cours et le plafond par exécution. Les films hors Radarr ne sont supprimables que si le réglage correspondant est activé.
 
+## Trier à plusieurs et au quotidien
+
+- **Tri rapide** : un film à la fois, glisser à gauche pour supprimer, à droite pour garder. Rien n'est effacé avant la confirmation.
+- **Libérer de l'espace** : propose une sélection selon la place voulue, sans les films bien notés, jeunesse ou récents.
+- **Séries** : par saison, avec les séries abandonnées.
+- **Langues et versions** : filtre par audio et sous-titres ; choix de la version à supprimer pour les doublons.
+- **Code famille** : un second code qui permet seulement de voir les films et de demander à les garder.
+- **Sagas incomplètes** et ajout à Radarr depuis une fiche.
+- **Collection Plex « Bientôt supprimés »** (à activer) et bilan mensuel par notification.
+
+## Sur le téléphone et hors de la maison
+
+N'ouvrez pas le port 8787 sur Internet. Pour un accès à distance, utilisez un VPN tel que Tailscale ou WireGuard. Pour l'installer comme une application : menu du navigateur, « Ajouter à l'écran d'accueil » (certains navigateurs exigent une adresse HTTPS, que Tailscale peut fournir).
+
 ## Accueil : les sorties du jour et de la semaine
 
 Films sortis aujourd'hui ou ces 7 derniers jours, au cinéma, en VOD ou dans vos abonnements (avec les séries qui ont un nouvel épisode), avec la note IMDb (à défaut la note TMDB, indiquée comme telle). La date est celle de la sortie du titre, pas celle de son arrivée sur la plateforme.

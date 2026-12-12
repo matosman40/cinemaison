@@ -125,7 +125,17 @@ async function openWhere(r) {
     block("Inclus dans tes abonnements", d.included), block("Gratuit ou avec publicité", d.free),
     block("Autres abonnements", d.other), block("Location", d.rent), block("Achat", d.buy),
     nothing ? el("p", {textContent: "Aucune offre référencée pour le moment."}) : "",
-    r.type === "tv" ? el("p", {className: "mut", textContent: "Pour une série, l'offre peut varier selon la saison."}) : "");
+    r.type === "tv" ? el("p", {className: "mut", textContent: "Pour une série, l'offre peut varier selon la saison."}) : "",
+    r.type === "movie" && d.server === false && S.config.radarr_url ? addButton(r) : "");
+}
+function addButton(r) {
+  const b = button("Ajouter à Radarr", "wide pri", guard(async () => {
+    if (!confirm(`Ajouter « ${r.title} » à Radarr et lancer sa recherche ?`)) return;
+    b.disabled = true;
+    try { await api("/api/radarr/add", {id: r.id}); b.textContent = "Ajouté à Radarr"; }
+    catch (e) { b.disabled = false; throw e; }
+  }));
+  return b;
 }
 function tile(r) {
   const b = el("button", {type: "button", className: "tile"},
@@ -161,12 +171,17 @@ async function loadLibrary() {
   $("#libSummary").textContent = "Lecture de ta bibliothèque… (plus long la première fois)";
   $("#libList").replaceChildren(el("div", {className: "row sk tall"}), el("div", {className: "row sk tall"}), el("div", {className: "row sk tall"}));
   try {
+    // d'abord la dernière liste connue, puis la lecture à jour
+    const first = await api("/api/library?cached=1");
+    lib = first; drawLibrary();
     lib = await api("/api/library");
   } catch (e) {
     $("#libSummary").textContent = "";
     return $("#libList").replaceChildren(empty(e.message));
   } finally { libBusy = false; }
-  picked.clear();
+  // on conserve la sélection faite pendant le rafraîchissement, pour les films encore supprimables
+  const possible = new Set(lib.movies.filter(m => !m.blocked).map(m => m.id));
+  for (const id of picked) if (!possible.has(id)) picked.delete(id);
   const fill = (select, values, label = v => v) => {
     const first = select.options[0], old = select.value;
     select.replaceChildren(first, ...values.map(v => el("option", {value: v, textContent: label(v)})));
@@ -405,6 +420,17 @@ $("#goalStart").onclick = () => {
       toast(total >= goal ? `${picked.size} film(s) proposés, ${gb(total)}` : `Seulement ${gb(total)} trouvés (plafond ou films protégés)`);
     }));
 };
+
+/* ---------- sagas incomplètes ---------- */
+$("#sagaStart").onclick = guard(async () => {
+  const head = () => [el("div", {className: "gap"}), el("h2", {textContent: "Sagas incomplètes"})];
+  sheet(...head(), el("p", {className: "mut", textContent: "Recherche des sagas (plus long la première fois)…"}));
+  const list = await api("/api/sagas");
+  if (!$("#sheet").open) return;
+  sheet(...head(), ...(list.length ? list.map(s => el("div", {}, el("h3", {textContent: s.name}),
+    el("p", {className: "mut", textContent: `Tu as ${s.have} film(s) sur ${s.total}.`}),
+    el("div", {className: "rail"}, ...s.missing.map(tile)))) : [empty("Aucune saga commencée ne manque de films.")]));
+});
 
 /* ---------- séries, saison par saison ---------- */
 let ser = null, libKind = "movies", serPreset = "all";
@@ -661,7 +687,25 @@ function checklist(box, list, field) {
   box.replaceChildren(...list.slice().sort((a, b) => chosen.has(b.id) - chosen.has(a.id)).map(p =>
     el("label", {className: "sw"}, p.name, el("input", {type: "checkbox", checked: chosen.has(p.id), value: p.id}))));
 }
+async function loadRadarrOptions() {
+  if (!S.config.radarr_url) return;
+  let o;
+  try { o = await api("/api/radarr-options"); } catch (e) { return; }
+  const fill = (name, list) => {
+    const select = $(`[name=${name}]`);
+    select.replaceChildren(select.options[0], ...list.map(([value, label]) => el("option", {value, textContent: label})));
+    select.value = S.config[name];
+  };
+  fill("radarr_profile", o.profiles.map(p => [p.id, p.name]));
+  fill("radarr_root", o.roots.map(r => [r, r]));
+}
 async function fillSettings() {
+  // valeur enregistrée conservée même si Radarr ne répond pas
+  for (const name of ["radarr_profile", "radarr_root"]) {
+    const select = $(`[name=${name}]`), value = String(S.config[name]);
+    if (![...select.options].some(o => o.value === value)) select.append(el("option", {value, textContent: value}));
+  }
+  loadRadarrOptions();
   for (const input of $("#form").elements) {
     if (!input.name) continue;
     if (input.type === "checkbox") input.checked = S.config[input.name];

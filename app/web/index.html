@@ -46,6 +46,7 @@
   <div id="disks"></div>
   <div id="libMovies">
   <div class="duo"><button type="button" id="swipeStart">Tri rapide</button><button type="button" id="goalStart">Libérer de l'espace</button></div>
+  <button type="button" class="wide sagas" id="sagaStart">Sagas incomplètes</button>
   <p class="mut" id="libSummary"></p>
   <div class="search"><svg aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="libQuery" enterkeyhint="search" placeholder="Titre, acteur, genre, année" aria-label="Chercher dans mes films"></div>
   <div class="sortbar">
@@ -129,6 +130,7 @@
     <label class="f">Attente avant suppression automatique (jours)</label><input type="number" inputmode="numeric" min="0" name="grace_days">
     <label class="sw">Suppression réelle<input type="checkbox" name="live"></label>
     <div class="mut">Désactivé : simulation, aucun fichier n'est touché.</div>
+    <label class="sw">Collection Plex « Bientôt supprimés »<input type="checkbox" name="soon_collection"></label>
     <label class="sw">Autoriser sans corbeille (définitif)<input type="checkbox" name="allow_permanent"></label>
   </div>
   <div class="panel">
@@ -143,6 +145,7 @@
     <input type="url" name="ntfy_url" placeholder="https://ntfy.sh/nettoyeur-x8k2p9">
     <button type="button" class="wide" id="ntfyNew">Proposer une adresse secrète</button>
     <button type="button" class="wide" id="ntfyTest">Enregistrer et tester</button>
+    <label class="sw">Bilan chaque mois<input type="checkbox" name="monthly_report"></label>
   </details>
   <details class="panel"><summary>Règles</summary>
     <label class="sw">Supprimer ce qui a été vu<input type="checkbox" name="rule_watched"></label>
@@ -178,6 +181,10 @@
     <label class="f">Clé API Sonarr</label><input type="password" name="sonarr_key">
     <label class="f">Clé API TMDB (à saisir une fois)</label><input type="password" name="tmdb_key">
     <label class="f">Pays</label><input name="region">
+  </details>
+  <details class="panel" id="addBox"><summary>Ajout de films dans Radarr</summary>
+    <label class="f">Qualité</label><select name="radarr_profile"><option value="0">Premier profil de Radarr</option></select>
+    <label class="f">Dossier</label><select name="radarr_root"><option value="">Premier dossier de Radarr</option></select>
   </details>
   <div class="panel"><b>Diagnostic</b><p class="mut">Ce que l'application reconnaît sur ton serveur, ce qu'elle ignore et pourquoi.</p><button type="button" class="wide" id="diag">Lancer le diagnostic</button></div>
   <details class="panel"><summary>Mot de passe et famille</summary>

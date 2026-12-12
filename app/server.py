@@ -101,6 +101,7 @@ def scheduler():
     while True:
         try:
             cfg = core.config()
+            core.monthly_report(cfg)
             if due(cfg, core._load("last_auto.json", 0), time.time()):
                 if background(scheduled=True):
                     core._save("last_auto.json", time.time())
@@ -180,6 +181,10 @@ class Handler(BaseHTTPRequestHandler):
             q = {k: v[0] for k, v in parse_qs(url.query).items()}
             if url.path == "/api/family":
                 self.reply(200, library.family())
+            elif url.path == "/api/sagas":
+                self.reply(200, library.sagas())
+            elif url.path == "/api/radarr-options":
+                self.reply(200, core.radarr_options())
             elif url.path == "/api/series":
                 self.reply(200, library.series())
             elif url.path == "/api/languages":
@@ -192,7 +197,7 @@ class Handler(BaseHTTPRequestHandler):
             elif url.path == "/api/details":
                 self.reply(200, core.details(q.get("k", "")))
             elif url.path == "/api/library":
-                self.reply(200, library.movies())
+                self.reply(200, library.cached_movies() if q.get("cached") else library.movies())
             elif url.path == "/api/diagnostic":
                 self.reply(200, library.diagnostic())
             elif url.path == "/api/reviews":
@@ -301,6 +306,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, {"started": background()})
             elif self.path == "/api/delete":
                 self.reply(200, {"started": background(keys=set(body["keys"]))})
+            elif self.path == "/api/radarr/add":
+                self.reply(200, core.radarr_add(body["id"]))
             elif self.path == "/api/series/delete":
                 self.reply(200, library.delete_seasons(body["ids"]))
             elif self.path == "/api/version/delete":
@@ -321,5 +328,6 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     threading.Thread(target=scheduler, daemon=True).start()
+    threading.Thread(target=discover.ratings, args=([],), daemon=True).start()   # notes IMDb d'avance
     print(f"PlexNettoyeur sur le port {PORT}", flush=True)
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
