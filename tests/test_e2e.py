@@ -667,6 +667,29 @@ def main():
     wish.toggle({"type": "movie", "id": 101, "on": False})
     assert not wish.has("movie", 101)
 
+    # ce soir, reprendre, télécommande
+    import evening
+    night = evening.suggest({"who": "kids", "max": "105"})
+    assert set(night) == {"tv", "abos", "server", "errors"} and all(c["owned"] for c in night["server"]), night
+    assert not evening.for_children({"categories": ["Film d'animation"], "age": "-16"}, "cine")
+    assert evening.for_children({"categories": ["Film d'animation"]}, "cine")
+    real_call = core.Plex.call
+    core.Plex.call = lambda self, path, method="GET", **kw: (
+        {"Metadata": [{"ratingKey": 9, "type": "episode", "grandparentTitle": "Série", "title": "Ép", "parentIndex": 2,
+                       "index": 3, "duration": 3000000, "viewOffset": 600000, "thumb": "/library/metadata/9/thumb/1"}]}
+        if path == "/library/onDeck" else {"Server": []} if path == "/clients" else real_call(self, path, method, **kw))
+    try:
+        first = evening.deck()["items"][0]
+        assert first["sub"] == "S2 E3, 40 min restantes" and first["progress"] == 0.2, first
+        try:
+            evening.play("9", "inconnu")
+        except RuntimeError as e:
+            assert "lecteur" in str(e)
+        else:
+            raise AssertionError("lecteur inconnu accepté")
+    finally:
+        core.Plex.call = real_call
+
     # fiche détaillée
     core.save_config({"live": False})
     core.set_protected("movie:2", "SurCanal", False)

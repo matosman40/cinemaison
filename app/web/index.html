@@ -32,6 +32,8 @@
 <section id="home" class="view">
   <header><h1>Nouveautés</h1><button type="button" class="round" id="gear" aria-label="Réglages"><svg aria-hidden="true"><use href="#i-gear"/></svg></button></header>
   <div id="hero"></div>
+  <button type="button" class="wide pri" id="tonightBtn">Que regarder ce soir ?</button>
+  <div id="deckBlock" hidden><h2>Reprendre</h2><div class="rail" id="deckRail"></div></div>
   <div class="cats" id="homeCats"><button type="button" data-cat="enfants">Enfants</button><button type="button" data-cat="animes">Animés</button><button type="button" data-cat="dramas">K-dramas</button></div>
   <div id="wishBlock" hidden><h2>Ma liste</h2><div class="rail" id="wishRail"></div></div>
   <div id="greatBlock" hidden><h2>À ne pas rater</h2><p class="mut">Notés 8 et plus sur IMDb, dans tes abonnements, pas encore vus.</p><div class="rail" id="greatRail"></div></div>
@@ -127,6 +129,13 @@
   <header><h1>Découvrir</h1></header>
   <div class="cats" id="whereCats"><button type="button" data-cat="enfants">Enfants</button><button type="button" data-cat="animes">Animés</button><button type="button" data-cat="dramas">K-dramas</button></div>
   <div class="seg" id="whereKind"><button type="button" data-v="foryou" aria-pressed="true">Pour moi</button><button type="button" data-v="soon" aria-pressed="false">À venir</button><button type="button" data-v="seen" aria-pressed="false">Vus</button><button type="button" data-v="all" aria-pressed="false">Chercher</button></div>
+  <div id="tonightView" hidden>
+    <h2>Ce soir</h2>
+    <div class="seg" id="tnWho"><button type="button" data-v="all" aria-pressed="true">Entre adultes</button><button type="button" data-v="kids" aria-pressed="false">Avec les enfants</button></div>
+    <div class="pills" id="tnMax"><button type="button" data-v="0" aria-pressed="true">Peu importe la durée</button><button type="button" data-v="60" aria-pressed="false">1 h maxi</button><button type="button" data-v="105" aria-pressed="false">1 h 45 maxi</button><button type="button" data-v="135" aria-pressed="false">2 h 15 maxi</button></div>
+    <p class="mut" id="tnInfo" role="status"></p>
+    <div id="tnRows"></div>
+  </div>
   <div id="catView" hidden>
     <h2 id="catTitle"></h2><p class="mut" id="catAbout"></p>
     <div class="pills" id="catLang" hidden><button type="button" data-v="ko" aria-pressed="true">Corée</button><button type="button" data-v="ja" aria-pressed="false">Japon</button><button type="button" data-v="zh" aria-pressed="false">Chine</button><button type="button" data-v="th" aria-pressed="false">Thaïlande</button><button type="button" data-v="asie" aria-pressed="false">Toute l'Asie</button></div>

@@ -338,6 +338,12 @@ async function openWhere(r) {
     r.type === "movie" && d.server === false && S.config.radarr_url ? addButton(r) : "",
     follow, seenButton(r));
   $("#sheet").scrollTop = 0;
+  if (r.type === "movie" && d.server) api(`/api/playable?type=movie&id=${r.id}`).then(x => {
+    if (!x.rk || ticket !== whereTicket) return;
+    const langs = [x.audio.length ? "Audio : " + x.audio.join(", ") : "", x.subs.length ? "Sous-titres : " + x.subs.join(", ") : ""].filter(Boolean);
+    $("#sheetBody .server")?.after(button("Lire sur la télé", "wide play", () => openPlayers(x.rk, r.title), "play"),
+      ...langs.map(t => el("p", {className: "mut", textContent: t})));
+  }).catch(() => {});
 }
 async function openPerson(p) {
   const ticket = ++whereTicket;
@@ -412,7 +418,7 @@ $("#fyRandom").onclick = () => {
 };
 document.querySelectorAll("#whereKind button").forEach(b => b.onclick = () => {
   whereKind = b.dataset.v; segment($("#whereKind"), whereKind);
-  $("#catView").hidden = true; segmentCat("");
+  $("#catView").hidden = $("#tonightView").hidden = true; segmentCat("");
   $("#history").hidden = whereKind !== "seen";
   if (whereKind === "seen") loadHistory();
   $("#forYou").hidden = whereKind !== "foryou"; $("#soon").hidden = whereKind !== "soon"; $("#whereAll").hidden = whereKind !== "all";
@@ -432,7 +438,7 @@ function openCategory(name) {
   cat = name; catKind = name === "dramas" ? "tv" : "movie";
   open_("where");
   whereKind = "cat"; segment($("#whereKind"), whereKind); segmentCat(name);
-  for (const id of ["forYou", "soon", "history", "whereAll"]) $("#" + id).hidden = true;
+  for (const id of ["forYou", "soon", "history", "whereAll", "tonightView"]) $("#" + id).hidden = true;
   $("#catView").hidden = false;
   [$("#catTitle").textContent, $("#catAbout").textContent] = CATS[name];
   segment($("#catKind"), catKind);
@@ -459,6 +465,69 @@ document.querySelectorAll("#catLang button").forEach(b => b.onclick = () => { ca
 document.querySelectorAll("#catSort button").forEach(b => b.onclick = () => { catSort = b.dataset.v; segment($("#catSort"), catSort); loadCategory(); });
 $("#catMine").onchange = () => loadCategory();
 $("#catMore").onclick = () => loadCategory(true);
+
+/* ---------- ce soir, reprendre, lire sur la télé ---------- */
+let tnWho = "all", tnMax = "0", tnTicket = 0;
+function openTonight() {
+  open_("where");
+  whereKind = "tonight"; segment($("#whereKind"), whereKind); segmentCat("");
+  for (const id of ["forYou", "soon", "history", "whereAll", "catView"]) $("#" + id).hidden = true;
+  $("#tonightView").hidden = false;
+  loadTonight();
+}
+async function loadTonight() {
+  const ticket = ++tnTicket;
+  $("#tnInfo").textContent = "Je regarde la télé, tes abonnements et ton serveur…";
+  $("#tnRows").replaceChildren(el("div", {className: "rail"}, ...skeletons(4)));
+  let d;
+  try { d = await api(`/api/tonight?who=${tnWho}&max=${tnMax}`); }
+  catch (e) { if (ticket === tnTicket) { $("#tnInfo").textContent = ""; $("#tnRows").replaceChildren(empty(e.message)); } return; }
+  if (ticket !== tnTicket) return;
+  $("#tnInfo").textContent = d.errors.join(" ");
+  const rail = (title, items) => items.length ? el("div", {}, el("h2", {textContent: title}), el("div", {className: "rail"}, ...items)) : "";
+  const rows = [rail("Dans tes abonnements", d.abos.map(tile)),
+    rail("Sur ton serveur, pas encore vus", d.server.map(r => tile(serverTile(r))))];
+  $("#tnRows").replaceChildren(d.tv.length ? el("div", {}, el("h2", {textContent: "À la télé"}), ...d.tv.map(tvRow)) : "", ...rows);
+  if (!d.tv.length && !d.abos.length && !d.server.length) $("#tnRows").replaceChildren(empty("Rien avec ces critères. Essaie une durée plus longue."));
+}
+$("#tonightBtn").onclick = openTonight;
+document.querySelectorAll("#tnWho button").forEach(b => b.onclick = () => { tnWho = b.dataset.v; segment($("#tnWho"), tnWho); loadTonight(); });
+document.querySelectorAll("#tnMax button").forEach(b => b.onclick = () => { tnMax = b.dataset.v; segment($("#tnMax"), tnMax); loadTonight(); });
+
+const thumbUrl = (path, w, h) => `/api/image?p=${encodeURIComponent(path)}&w=${w}&h=${h}`;
+async function loadDeck() {
+  let d;
+  try { d = await api("/api/deck"); } catch { return void ($("#deckBlock").hidden = true); }
+  $("#deckBlock").hidden = !d.items.length;
+  $("#deckRail").replaceChildren(...d.items.map(i => {
+    const b = el("button", {type: "button", className: "tile"},
+      el("div", {className: "cover"}, picture(i.thumb ? thumbUrl(i.thumb, 342, 513) : "", "", icon("film")),
+        el("progress", {max: 1, value: i.progress, ariaLabel: "Avancement"})),
+      el("span", {className: "name", textContent: i.title}), el("span", {className: "sub", textContent: i.sub}));
+    b.onclick = () => {
+      sheet(el("div", {className: "gap"}), el("h2", {textContent: i.title}),
+        el("p", {className: "mut", textContent: [i.episode, i.sub].filter(Boolean).join(", ")}),
+        el("p", {textContent: i.summary}), button("Lire sur la télé", "wide pri play", () => openPlayers(i.rk, i.title), "play"));
+      $("#sheet").scrollTop = 0;
+    };
+    return b;
+  }));
+}
+async function openPlayers(rk, title) {
+  const ticket = ++whereTicket;
+  const head = () => [el("div", {className: "gap"}), el("h2", {textContent: title})];
+  sheet(...head(), el("p", {className: "mut", textContent: "Recherche des lecteurs allumés…"}));
+  let d;
+  try { d = await api("/api/players"); }
+  catch (e) { return sheet(...head(), el("p", {textContent: e.message})); }
+  if (!$("#sheet").open || ticket !== whereTicket) return;
+  sheet(...head(), ...(d.items.length
+    ? d.items.map(p => button(p.name, "wide pri play", guard(async () => {
+        await api("/api/play", {rk, player: p.id}); closeSheet(); toast("Lecture lancée sur " + p.name);
+      }), "play"))
+    : [el("p", {textContent: "Aucun lecteur visible. Ouvre Plex sur la télé, puis réessaie. Certaines télés ne se laissent pas piloter."})]),
+    button("Réessayer", "wide", () => openPlayers(rk, title)));
+}
 
 /* ---------- pépites ---------- */
 async function loadGreat() {             // en arrière-plan : films et séries 8+ pas encore vus
@@ -1236,6 +1305,7 @@ async function loadHome() {
   loadRecent();
   loadHomeSoon();
   loadGreat();
+  loadDeck();
   loadWish();
   const key = period + source, known = releaseCache.get(key);
   if (known) drawHome(known);

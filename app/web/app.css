@@ -325,3 +325,5 @@ button.actor{width:88px;overflow-wrap:anywhere}button.actor .mut{font-size:11px}
 .cats button:nth-child(2){border-bottom:3px solid #c08bff}
 .cats button:nth-child(3){border-bottom:3px solid var(--bad)}
 .cats button[aria-pressed=true]{background:var(--raised)}
+#tonightBtn{margin-top:14px}
+.cover progress{position:absolute;left:8px;right:8px;bottom:8px;width:auto;height:5px;margin:0;background:#000a}

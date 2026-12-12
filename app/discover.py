@@ -151,6 +151,9 @@ def discover(q):
         params.update(watch_region=cfg["region"], with_watch_providers="|".join(map(str, providers)),
                       with_watch_monetization_types="flatrate")
     params.update(category)
+    if q.get("maxrun") and kind == "movie":
+        params["with_runtime.lte"] = int(q["maxrun"])
+        params["with_runtime.gte"] = 40
     if sort == "imdb":
         params["vote_count.gte"] = 50 if category else 200
     if sort == "date":

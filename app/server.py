@@ -15,6 +15,7 @@ import urllib.request
 import cache
 import core
 import discover
+import evening
 import foryou
 import history
 import library
@@ -286,6 +287,15 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, cache.get(key, 3600, lambda: media.person(q.get("id", "0"))))
             elif url.path == "/api/wish":
                 self.reply(200, cache.get("wish", 600, wish.listing))
+            elif url.path == "/api/tonight":
+                key = "tonight:{}:{}".format(q.get("who"), q.get("max"))
+                self.reply(200, cache.get(key, 600, lambda: evening.suggest(q)))
+            elif url.path == "/api/deck":
+                self.reply(200, evening.deck())
+            elif url.path == "/api/playable":
+                self.reply(200, evening.playable(q.get("type"), q.get("id", "0")))
+            elif url.path == "/api/players":
+                self.reply(200, evening.players())
             elif url.path == "/api/sagas":
                 self.reply(200, library.sagas())
             elif url.path == "/api/radarr-options":
@@ -426,6 +436,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, {"started": background(keys=set(body["keys"]))})
             elif self.path == "/api/wish":
                 self.reply(200, wish.toggle(body))
+            elif self.path == "/api/play":
+                self.reply(200, evening.play(body["rk"], str(body.get("player", ""))))
             elif self.path == "/api/follow":
                 self.reply(200, upcoming.follow(body.get("type"), body.get("id", 0), bool(body.get("on"))))
             elif self.path == "/api/seen":
