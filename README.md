@@ -25,6 +25,12 @@ téléchargés chaque semaine, pour un usage personnel uniquement. Information c
 - **Catégories sur mesure** : genres voulus et exclus, langue, âge, note, durée, année, mot-clé, abonnements seuls ou non, alerte sur les nouveautés. Les profils enfants gardent leur propre filtre, qui ne se modifie pas.
 - **Notes** : IMDb partout ; Rotten Tomatoes et Metacritic avec une clé gratuite [OMDb](https://www.omdbapi.com/apikey.aspx) ; lien vers la page AlloCiné (pas d'accès officiel à ses notes).
 - **Meilleurs films récents** : sortis depuis 7 jours, 1, 3 ou 6 mois (cinéma, VOD, plateformes), notés 6,5 à 8 et plus sur IMDb, pas encore vus, avec l'endroit où les regarder.
+- **Calendrier** : grille du mois avec épisodes, sorties de films, émissions (Pékin Express, Cauchemar en cuisine, Koh-Lanta…) et matchs suivis ; export vers le téléphone. Les émissions viennent du guide TV (5 jours) et, quand TMDB les connaît, de leurs dates annoncées.
+- **Actus liées** : filtre films ou séries, lien vers la fiche citée, et articles du titre dans chaque fiche.
+- **Sauvegarde automatique** chaque semaine dans `/data/sauvegardes` (quatre gardées) et contrôle de santé du conteneur.
+- **Recherche par thème** (Découvrir, Chercher) : dinosaures, voyage dans le temps, absurde, zombies… ou tout autre mot, pour les films et les séries ; le thème peut devenir une catégorie.
+- **Wikipédia** dans chaque fiche (français, anglais à défaut) : introduction et rubriques repliables, celles qui révèlent l'histoire sont signalées ; liens IMDb, TMDB, SensCritique, Rotten Tomatoes et Fandom.
+- **Vidéos YouTube** dans chaque fiche : lore expliqué, théories, actus. Avec une clé API YouTube gratuite (réglages) elles se lisent dans l'application ; sans clé, la recherche s'ouvre dans YouTube.
 - **Bandes-annonces à venir** : films et séries attendus, classés par popularité.
 - **Musique** : compositeur, album, extraits de 30 secondes (Apple Music) et liens Spotify, Deezer, YouTube.
 - **Actus** : flux RSS d'AlloCiné et d'Écran Large, modifiables dans les réglages.

@@ -35,6 +35,14 @@ def follow(kind, tmdb_id, on):
     return {"ok": True, "followed": bool(on)}
 
 
+def forget(kind, tmdb_id):
+    """Retire un suivi sans masquer le titre (contrairement à « ne plus suivre »)."""
+    with file_lock:
+        data = store()
+        data["follow"] = [k for k in data["follow"] if k != f"{kind}:{int(tmdb_id)}"]
+        core._save("agenda.json", data)
+
+
 def is_followed(data, seen, kind, tmdb_id):
     key = f"{kind}:{tmdb_id}"
     if key in data["mute"]:
@@ -109,7 +117,7 @@ def fetch(cfg, kind, tmdb_id):
            "tmdb": info.get("vote_average") if info.get("vote_count", 0) >= 10 else None,
            "poster": image + "w342" + info["poster_path"] if info.get("poster_path") else "",
            "backdrop": image + "w780" + info["backdrop_path"] if info.get("backdrop_path") else "",
-           "origin": origin_of(info)}
+           "origin": origin_of(info), "genres": [g["id"] for g in info.get("genres", [])]}
     if not out["title"]:
         raise RuntimeError("Fiche TMDB vide.")
     if kind == "movie":
@@ -262,7 +270,7 @@ def ics():
                   "SUMMARY:" + text(f"{item['title']} : {what} ({country})"), "END:VEVENT"]
     import follows                      # les matchs suivis, avec leur heure
     for follow in follows.store()["items"]:
-        for a in follows.airings(follow) if follow["kind"] == "tv" else []:
+        for a in follows.airings(follow, limit=40) if follow["kind"] == "tv" else []:
             start, stop = (time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(a[k])) for k in ("start", "stop"))
             lines += ["BEGIN:VEVENT", f"UID:{follow['id']}-{a['start']}@plexnettoyeur", f"DTSTAMP:{stamp}",
                       f"DTSTART:{start}", f"DTEND:{stop}",

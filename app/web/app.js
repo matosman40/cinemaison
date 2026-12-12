@@ -140,7 +140,7 @@ function datesBlock(d) {
 }
 function followButton(r, d) {
   if (!d) return "";
-  const b = button(d.followed ? "Ne plus suivre" : "Suivre dans « À venir »", "wide", guard(async () => {
+  const b = button(d.followed ? "Ne plus suivre" : "Ajouter au calendrier", "wide", guard(async () => {
     await api("/api/follow", {type: r.type, id: r.id, on: !d.followed});
     closeSheet(); toast(d.followed ? "Retiré du calendrier" : "Ajouté au calendrier");
     if (tab === "where" && whereKind === "soon") loadSoon();
@@ -196,12 +196,98 @@ $("#followForm").onsubmit = guard(async e => {
         el("span", {textContent: (r.type === "movie" ? "Film" : "Série") + (r.year ? " de " + r.year : "")}), note(r)));
     info.onclick = () => openWhere(r);
     return el("div", {className: "found"}, info, add);
-  }) : [empty("Rien trouvé. Essaie avec le titre d'origine.")]));
+  }) : []), button(`Suivre « ${q} » comme émission TV`, "wide", guard(async () => {
+    loadShowPresets(await api("/api/follows", {word: q, show: true})); box.replaceChildren(); $("#followQuery").value = "";
+    toast(q + " ajouté au calendrier"); loadCalendar();
+  })));
 });
 $("#followQuery").oninput = () => { if (!$("#followQuery").value) $("#followResults").replaceChildren(); };
+/* calendrier mensuel */
+let calData = null, calMonth = "", calDay = "", calKind = "all", calTicket = 0;
+const CAL_NAMES = {series: "Série", movie: "Film", show: "Émission", sport: "Sport"};
+const isoDay = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const calEvents = () => calData.events.filter(e => calKind === "all" || e.kind === calKind);
+function calRow(e) {
+  const b = el("button", {type: "button", className: "calRow " + e.kind},
+    el("span", {className: "when", textContent: e.time || CAL_NAMES[e.kind]}),
+    el("span", {className: "info"}, el("b", {textContent: e.title}),
+      e.detail ? el("span", {textContent: e.detail}) : "",
+      e.where?.length ? el("span", {textContent: (e.airing ? "" : "Sur ") + e.where.join(", ")}) : ""));
+  b.onclick = () => e.airing ? tvSheet(e.airing) : openWhere({type: e.type, id: e.id, title: e.title, poster: e.poster, date: "", year: "", summary: "", imdb: null});
+  return b;
+}
+function drawCalendar() {
+  if (!calData) return;
+  const today = calData.today, events = calEvents(), by = new Map();
+  for (const e of events) by.set(e.date, [...by.get(e.date) || [], e]);
+  const [year, month] = calMonth.split("-").map(Number), first = new Date(year, month - 1, 1, 12);
+  const name = first.toLocaleDateString("fr-FR", {month: "long", year: "numeric"});
+  $("#calTitle").textContent = name[0].toUpperCase() + name.slice(1);
+  $("#calPrev").disabled = calMonth <= today.slice(0, 7);
+  $("#calNext").disabled = calMonth >= (events.at(-1)?.date || today).slice(0, 7);
+  const cells = Array.from({length: (first.getDay() + 6) % 7}, () => el("span"));
+  for (let n = 1; n <= new Date(year, month, 0).getDate(); n++) {
+    const day = `${calMonth}-${String(n).padStart(2, "0")}`, list = by.get(day) || [];
+    const kinds = [...new Set(list.map(e => e.kind))].slice(0, 3);
+    const b = el("button", {type: "button", className: day === today ? "today" : "", disabled: day < today,
+      ariaLabel: `${n} ${name}, ${list.length} rendez-vous`}, el("span", {textContent: n}),
+      el("span", {className: "dots2"}, ...kinds.map(k => el("i", {className: k}))));
+    b.ariaPressed = day === calDay;
+    b.onclick = () => { calDay = calDay === day ? "" : day; drawCalendar(); };
+    cells.push(b);
+  }
+  $("#calDays").replaceChildren(...cells);
+  const days = calDay ? [calDay] : [...by.keys()].filter(d => d.startsWith(calMonth)).sort();
+  let shown = 0;
+  const blocks = [];
+  for (const day of days) {
+    if (!calDay && shown >= 30) break;
+    const list = by.get(day) || [];
+    shown += list.length;
+    const label = day === today ? "Aujourd'hui" : day === isoDay(new Date(Date.now() + 86400000)) ? "Demain"
+      : new Date(day + "T12:00:00").toLocaleDateString("fr-FR", {weekday: "long", day: "numeric", month: "long"});
+    blocks.push(el("h4", {textContent: label[0].toUpperCase() + label.slice(1)}), ...(list.length ? list.map(calRow) : [empty("Rien ce jour-là.")]));
+  }
+  if (calDay) blocks.push(button("Voir tout le mois", "wide", () => { calDay = ""; drawCalendar(); }));
+  else if (days.length && shown >= 30) blocks.push(el("p", {className: "mut", textContent: "Touche un jour pour voir la suite du mois."}));
+  if (!blocks.length) blocks.push(empty("Rien ce mois-ci. Ajoute ci-dessous les séries et les émissions que tu regardes."));
+  $("#calList").replaceChildren(...blocks);
+  $("#calInfo").textContent = calData.error || "";
+}
+async function loadCalendar() {
+  const ticket = ++calTicket;
+  if (!calData) $("#calInfo").textContent = "Préparation du calendrier…";
+  let d;
+  try { d = await api("/api/calendar"); } catch (e) { $("#calInfo").textContent = e.message; return; }
+  if (ticket !== calTicket) return;
+  calData = d;
+  if (!calMonth || calMonth < d.today.slice(0, 7)) calMonth = d.today.slice(0, 7);
+  drawCalendar();
+  $("#ics").hidden = !d.events.length;
+}
+const shiftMonth = n => { const [y, m] = calMonth.split("-").map(Number); calMonth = isoDay(new Date(y, m - 1 + n, 1, 12)).slice(0, 7); calDay = ""; drawCalendar(); };
+$("#calPrev").onclick = () => shiftMonth(-1);
+$("#calNext").onclick = () => shiftMonth(1);
+document.querySelectorAll("#calKind button").forEach(b => b.onclick = () => { calKind = b.dataset.v; segment($("#calKind"), calKind); calDay = ""; drawCalendar(); });
+async function loadShowPresets(known) {
+  let d = known;
+  try { d = d || await api("/api/follows"); } catch { return; }
+  const mine = d.items.filter(f => f.show);
+  $("#showPresets").replaceChildren(
+    ...mine.map(f => button(f.label + "  ✕", "", guard(async () => {
+      if (!confirm(`Retirer « ${f.label} » du calendrier ?`)) return;
+      loadShowPresets(await api("/api/follows", {remove: f.id})); loadCalendar();
+    }))),
+    ...d.presets.filter(p => p.show).map(p => button("+ " + p.label, "", guard(async () => {
+      loadShowPresets(await api("/api/follows", {preset: p.key})); toast(p.label + " ajouté au calendrier"); loadCalendar();
+    }))));
+  $("#showPresets").querySelectorAll("button").forEach((b, n) => b.ariaPressed = n < mine.length);
+}
 let soonTicket = 0, soonData = null;
 async function loadSoon() {
   loadAiring();
+  loadCalendar();
+  loadShowPresets();
   const ticket = ++soonTicket;
   if (!soonData) $("#soonInfo").textContent = "Lecture des dates de sortie…";
   try { soonData = await api("/api/upcoming"); }
@@ -209,16 +295,8 @@ async function loadSoon() {
   if (ticket !== soonTicket) return;
   const d = soonData, block = (title, list) => list.length ? el("div", {}, el("h2", {textContent: title}), ...list.map(soonRow)) : "";
   $("#soonInfo").textContent = d.error || "";
-  $("#ics").hidden = !d.soon.length;
-  const months = new Map();
-  for (const i of d.soon) {
-    const name = new Date(i.when + "T12:00:00").toLocaleDateString("fr-FR", {month: "long", year: "numeric"});
-    months.set(name, [...months.get(name) || [], i]);
-  }
   $("#soonRows").replaceChildren(block("La suite t'attend", d.new),
-    ...[...months].map(([name, list]) => block(name[0].toUpperCase() + name.slice(1), list)),
-    block("Suite sans date", d.waiting), block("Films suivis", d.films),
-    d.soon.length + d.new.length + d.waiting.length + d.films.length ? "" : empty("Rien pour le moment. Ajoute ci-dessus les séries que tu regardes ; celles vues dans Plex ou Trakt arrivent toutes seules."),
+    block("Suite sans date", d.waiting), block("Films suivis sans date", d.films),
     d.ended ? el("p", {className: "mut", textContent: `${d.ended} série(s) terminée(s) ou annulée(s) non affichée(s).`}) : "");
 }
 let whereTicket = 0;
@@ -242,6 +320,51 @@ function videoTile(v, stage) {
     el("span", {className: "sub", textContent: v.kind + (v.french ? " en français" : "")}));
   b.onclick = () => playVideo(v, stage);
   return b;
+}
+async function loadWiki(box, r, title, ticket) {
+  let d;
+  try { d = await api("/api/wiki?" + new URLSearchParams({type: r.type, id: r.id, title})); } catch { return; }
+  if (ticket !== whereTicket) return;
+  const out = (text, url) => el("a", {textContent: text, href: url, target: "_blank", rel: "noopener noreferrer"});
+  const p = d.page;
+  box.replaceChildren(section("Wikipédia",
+    ...(p ? [el("p", {className: "wikiText", textContent: p.intro}),
+      ...p.sections.map(s => el("details", {className: "wiki"}, el("summary", {textContent: s.title + (s.spoiler ? " (révèle l'histoire)" : "")}),
+        el("p", {className: "wikiText", textContent: s.text}))),
+      el("p", {className: "mut small", textContent: `Texte de Wikipédia ${p.lang === "en" ? "en anglais " : ""}(licence CC BY-SA).`}),
+      el("a", {className: "wideLink", textContent: "Lire l'article complet", href: p.url, target: "_blank", rel: "noopener noreferrer"})]
+    : [el("p", {className: "mut", textContent: d.error || "Pas d'article trouvé automatiquement."}),
+      el("a", {className: "wideLink", textContent: "Chercher sur Wikipédia", href: d.search, target: "_blank", rel: "noopener noreferrer"})])),
+    section("Autres sites", el("div", {className: "tags links"}, ...d.links.map(l => out(l.name, l.url)))));
+}
+/* vidéos autour du titre : rien n'est demandé avant de toucher un sujet */
+function youtubeBlock(title, type, stage) {
+  const list = el("div"), pills = el("div", {className: "pills"});
+  let asked = 0;
+  const open = query => el("a", {className: "wideLink", textContent: "Voir tout sur YouTube", target: "_blank", rel: "noopener noreferrer",
+    href: "https://www.youtube.com/results?search_query=" + encodeURIComponent(query)});
+  async function pick(topic) {
+    const ticket = ++asked;
+    pills.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === topic));
+    list.replaceChildren(el("p", {className: "mut", textContent: "Recherche…"}));
+    let d;
+    try { d = await api("/api/youtube?" + new URLSearchParams({topic, title, type})); }
+    catch (e) { if (ticket === asked) list.replaceChildren(empty(e.message)); return; }
+    if (ticket !== asked) return;
+    const rail = d.items.map(v => {
+      const tile = videoTile({...v, kind: ""}, stage);
+      tile.querySelector(".sub").textContent = [v.channel, v.date ? longDay(v.date) : ""].filter(Boolean).join(", ");
+      return tile;
+    });
+    list.replaceChildren(rail.length ? el("div", {className: "rail clips"}, ...rail)
+      : el("p", {className: "mut", textContent: d.key ? "Aucune vidéo trouvée." : "Ajoute une clé YouTube dans les réglages pour les voir ici."}), open(d.query));
+  }
+  pills.append(...[["lore", "Lore expliqué"], ["theory", "Théories"], ["news", "Actus"]].map(([v, label]) => {
+    const b = button(label, "", () => pick(v));
+    b.dataset.v = v; b.setAttribute("aria-pressed", false);
+    return b;
+  }));
+  return section("Sur YouTube", pills, list);
 }
 function playVideo(v, stage) {
   const key = encodeURIComponent(v.key);
@@ -300,7 +423,7 @@ async function openWhere(r) {
     el("p", {textContent: r.summary}), el("p", {className: "mut", textContent: "Chargement de la fiche…"}));
   $("#sheet").scrollTop = 0;
   const later = api(`/api/dates?type=${r.type}&id=${r.id}`).catch(() => null);
-  const slot = el("div"), follow = el("div"), stage = el("div"), others = el("div", {className: "tags facts"}), sound = el("div");
+  const slot = el("div"), follow = el("div"), stage = el("div"), others = el("div", {className: "tags facts"}), sound = el("div"), press = el("div"), wikiBox = el("div");
   const [w, t] = await Promise.allSettled([api(`/api/where?type=${r.type}&id=${r.id}`), api(`/api/title?type=${r.type}&id=${r.id}`)]);
   if (!$("#sheet").open || ticket !== whereTicket) return;
   if (w.status === "rejected") return sheet(...hero(r), el("p", {textContent: w.reason.message}), el("p", {textContent: r.summary}));
@@ -329,7 +452,9 @@ async function openWhere(r) {
       nothing ? el("p", {textContent: "Aucune offre référencée pour le moment."}) : "",
       r.type === "tv" ? el("p", {className: "mut", textContent: "Pour une série, l'offre peut varier selon la saison."}) : ""),
     slot,
-    sound,
+    wikiBox,
+    youtubeBlock(f?.title || r.title, r.type, stage),
+    sound, press,
     videos.length > 1 ? section("Vidéos et extraits", el("div", {className: "rail clips"}, ...videos.map(v => videoTile(v, stage)))) : "",
     f ? seasonsBlock(f) : "",
     f?.directors.length ? section(f.type === "tv" ? "Création" : "Réalisation", el("div", {className: "cast"}, ...f.directors.map(x => face(x)))) : "",
@@ -344,6 +469,8 @@ async function openWhere(r) {
   $("#sheet").scrollTop = 0;
   loadRatings(others, {...r, title: f?.title || r.title}, ticket);
   loadMusic(sound, r, ticket);
+  loadWiki(wikiBox, r, f?.title || r.title, ticket);
+  loadTitleNews(press, f?.title || r.title, f?.original, ticket);
   if (r.type === "movie" && d.server) api(`/api/playable?type=movie&id=${r.id}`).then(x => {
     if (!x.rk || ticket !== whereTicket) return;
     const langs = [x.audio.length ? "Audio : " + x.audio.join(", ") : "", x.subs.length ? "Sous-titres : " + x.subs.join(", ") : ""].filter(Boolean);
@@ -429,6 +556,7 @@ $("#fyRandom").onclick = () => {
 };
 document.querySelectorAll("#whereKind button").forEach(b => b.onclick = () => {
   whereKind = b.dataset.v; segment($("#whereKind"), whereKind);
+  $("#where").dataset.k = whereKind;
   $("#catView").hidden = $("#tonightView").hidden = true; segmentCat("");
   $("#history").hidden = whereKind !== "seen";
   if (whereKind === "seen") loadHistory();
@@ -454,6 +582,7 @@ function openCategory(name) {
   cat = name; catKind = name === "dramas" ? "tv" : "movie";
   $("#catMine").checked = spec.mine;
   open_("where");
+  $("#where").dataset.k = "";
   whereKind = "cat"; segment($("#whereKind"), whereKind); segmentCat(name);
   for (const id of ["forYou", "soon", "history", "whereAll", "tonightView"]) $("#" + id).hidden = true;
   $("#catView").hidden = false;
@@ -575,7 +704,7 @@ async function followSheet(known) {
   const send = body => guard(async () => { await followSheet(await api("/api/follows", body)); });
   const word = el("input", {maxLength: 60, placeholder: "Équipe, joueur, émission, thème"});
   const sport = select([["", "Tous les programmes"], ["foot", "Football"], ["rugby", "Rugby"], ["f1", "Formule 1"],
-    ["moto", "Moto"], ["tennis", "Tennis"], ["basket", "Basket"]], "");
+    ["moto", "Moto"], ["tennis", "Tennis"], ["basket", "Basket"], ["show", "Émission TV"]], "");
   const top = $("#sheet").scrollTop;
   sheet(el("div", {className: "gap"}), el("h2", {textContent: "Mes alertes"}),
     el("p", {className: "mut", textContent: "Notification quand c'est annoncé au programme, le matin même et 30 minutes avant (adresse ntfy à saisir dans les réglages). Le programme couvre 5 jours."}),
@@ -588,7 +717,7 @@ async function followSheet(known) {
     el("div", {className: "choices"}, ...d.presets.map(p => button(p.label, "", send({preset: p.key})))),
     el("h3", {textContent: "Autre chose"}), field("Mot à repérer", word), field("Dans", sport),
     button("Suivre", "wide pri", guard(async () => {
-      await followSheet(await api("/api/follows", {word: word.value, sport: sport.value})); toast("Alerte ajoutée");
+      await followSheet(await api("/api/follows", {word: word.value, sport: sport.value, show: sport.value === "show"})); toast("Alerte ajoutée");
     })),
     el("p", {className: "mut", textContent: "Pour un acteur ou un réalisateur, ouvre sa page puis « Suivre »."}),
     el("a", {className: "wideLink", href: "/api/calendar.ics", download: "rendez-vous.ics", textContent: "Ajouter au calendrier du téléphone"}));
@@ -676,17 +805,38 @@ const ago = t => {
 const newsRow = x => el("a", {className: "newsRow", href: x.url, target: "_blank", rel: "noopener noreferrer"},
   el("span", {className: "mini"}, picture(x.image, "", icon("film"))),
   el("span", {className: "info"}, el("b", {textContent: x.title}), el("span", {textContent: [x.source, ago(x.time)].filter(Boolean).join(", ")})));
+let newsKind = "all";
+const newsShown = () => newsData.filter(x => newsKind === "all" ? x.kind !== "other" : x.kind === newsKind);
+function newsCard(x, summary) {          // l'article, puis la fiche du titre dont il parle
+  return el("div", {}, newsRow(x), summary ? el("p", {className: "mut small", textContent: x.summary}) : "",
+    x.related ? button("Voir la fiche : " + x.related.title, "wide related",
+      () => openWhere({...x.related, date: "", summary: "", imdb: null})) : "");
+}
+function drawNews() {
+  const list = newsShown();
+  $("#newsList").replaceChildren(...(list.length ? list.slice(0, 4).map(x => newsCard(x)) : [empty("Pas d'actu sur ce sujet pour le moment.")]));
+}
 async function loadNews() {
   let d;
   try { d = await api("/api/news"); } catch { return void ($("#newsBlock").hidden = true); }
   newsData = d.items;
   $("#newsBlock").hidden = !d.items.length;
-  $("#newsList").replaceChildren(...d.items.slice(0, 4).map(newsRow));
+  drawNews();
+}
+document.querySelectorAll("#newsKind button").forEach(b => b.onclick = () => { newsKind = b.dataset.v; segment($("#newsKind"), newsKind); drawNews(); });
+async function loadTitleNews(box, title, original, ticket) {
+  let d;
+  try { d = await api("/api/news?" + new URLSearchParams({title, original: original || ""})); } catch { return; }
+  if (ticket !== whereTicket) return;
+  box.replaceChildren(section("Actus sur ce titre", ...(d.items.length ? d.items.map(newsRow)
+      : [el("p", {className: "mut", textContent: "Aucun article récent dans tes flux."})]),
+    el("a", {className: "wideLink", textContent: "Chercher sur Google Actualités", target: "_blank", rel: "noopener noreferrer",
+      href: "https://news.google.com/search?hl=fr&gl=FR&ceid=FR%3Afr&q=" + encodeURIComponent(`"${title}"`)})));
 }
 $("#newsMore").onclick = () => {
   ++whereTicket;
   sheet(el("div", {className: "gap"}), el("h2", {textContent: "Actus cinéma et séries"}),
-    ...newsData.map(x => el("div", {}, newsRow(x), el("p", {className: "mut small", textContent: x.summary}))));
+    ...newsShown().map(x => newsCard(x, true)));
   $("#sheet").scrollTop = 0;
 };
 
@@ -731,6 +881,7 @@ $("#catMore").onclick = () => loadCategory(true);
 let tnWho = "all", tnMax = "0", tnTicket = 0;
 function openTonight() {
   open_("where");
+  $("#where").dataset.k = "";
   whereKind = "tonight"; segment($("#whereKind"), whereKind); segmentCat("");
   for (const id of ["forYou", "soon", "history", "whereAll", "catView"]) $("#" + id).hidden = true;
   $("#tonightView").hidden = false;
@@ -789,6 +940,50 @@ async function openPlayers(rk, title) {
     : [el("p", {textContent: "Aucun lecteur visible. Ouvre Plex sur la télé, puis réessaie. Certaines télés ne se laissent pas piloter."})]),
     button("Réessayer", "wide", () => openPlayers(rk, title)));
 }
+
+/* ---------- recherche par thème ---------- */
+const THEMES = ["Dinosaures", "Voyage dans le temps", "Absurde", "Zombies", "Espace", "Braquage", "Super-héros", "Robots et IA",
+  "Pirates", "Magie", "Dragons", "Survie", "Histoire vraie", "Twist final", "Fin du monde", "Enquête", "Espionnage", "Arts martiaux", "Animaux", "Noël"];
+let theme = "", themeKind = "movie", themeSort = "popular", themePage = 1, themeWord = "", themeTicket = 0;
+function openTheme(name) {
+  theme = name.trim();
+  if (theme.length < 2) return;
+  $("#themeQuery").value = theme;
+  $("#themeChips").querySelectorAll("button").forEach(b => b.ariaPressed = b.textContent === theme);
+  loadTheme().then(() => $("#themeKind").scrollIntoView({block: "start"}));
+}
+async function loadTheme(more) {
+  const ticket = ++themeTicket;
+  themePage = more === true ? themePage + 1 : 1;
+  $("#themeBox").hidden = false;
+  $("#themeInfo").textContent = "Recherche…";
+  $("#themeMore").hidden = true;
+  if (themePage === 1) { $("#themeGrid").replaceChildren(); $("#themeKeep").hidden = true; }
+  let d;
+  try {
+    d = await api("/api/theme?" + new URLSearchParams({q: theme, type: themeKind, sort: themeSort, page: themePage,
+      mine: $("#themeMine").checked ? "1" : "0"}));
+  } catch (e) { if (ticket === themeTicket) $("#themeInfo").textContent = e.message; return; }
+  if (ticket !== themeTicket) return;
+  themeWord = d.keyword;
+  $("#themeGrid").append(...d.items.map(tile));
+  $("#themeInfo").textContent = $("#themeGrid").childElementCount ? ""
+    : "Rien trouvé. Essaie un autre mot, ou son équivalent en anglais.";
+  $("#themeMore").hidden = !d.more;
+  $("#themeKeep").hidden = !$("#themeGrid").childElementCount;
+}
+$("#themeChips").replaceChildren(...THEMES.map(name => {
+  const b = button(name, "", () => openTheme(name)); b.ariaPressed = false; return b;
+}));
+$("#themeForm").onsubmit = e => { e.preventDefault(); $("#themeQuery").blur(); openTheme($("#themeQuery").value); };
+for (const [id, set] of [["#themeKind", v => themeKind = v], ["#themeSort", v => themeSort = v]])
+  document.querySelectorAll(id + " button").forEach(b => b.onclick = () => { set(b.dataset.v); segment($(id), b.dataset.v); loadTheme(); });
+$("#themeMine").onchange = () => loadTheme();
+$("#themeMore").onclick = () => loadTheme(true);
+$("#themeKeep").onclick = guard(async () => {
+  drawCats(await api("/api/categories", {name: theme.slice(0, 24), keyword: themeWord, mine: $("#themeMine").checked}));
+  $("#themeKeep").hidden = true; toast("Catégorie ajoutée à l'accueil");
+});
 
 /* ---------- meilleurs films récents ---------- */
 let gemDays = "30", gemMin = "7", gemList = [], gemTicket = 0;
@@ -1388,7 +1583,11 @@ async function tvSheet(p) {
     meta ? button("Voir la fiche complète", "wide pri play", () => openWhere(meta), "play") : "",
     Object.assign(appLink(app, "open"), {textContent: "Ouvrir " + APPS[app][0]}),
     others,
-    el("label", {className: "f", textContent: "Suivre une équipe, un sport ou une émission"}), word,
+    button("Ajouter cette émission au calendrier", "wide", guard(async () => {
+      await api("/api/follows", {word: p.title.split(":")[0].trim(), show: true});
+      closeSheet(); toast("Ajoutée au calendrier"); loadFollows(); loadCalendar();
+    })),
+    el("label", {className: "f", textContent: "Suivre une équipe, un sport ou un mot"}), word,
     button("Ajouter aux favoris", "wide", guard(async () => {
       await saveFav({words: [...tvData.words, word.value]});
       closeSheet(); toast("Ajouté aux favoris"); loadTv();

@@ -26,10 +26,14 @@ import library
 import media
 import music
 import news
+import planning
 import purchases
 import ratings
+import themes
 import trakt
 import upcoming
+import wiki
+import youtube
 import wish
 import tv
 import tvmeta
@@ -133,7 +137,7 @@ def scheduled_scan(cfg):
 
 
 def tick():
-    for task in (household.record_disks, core.monthly_report, tv.alerts, upcoming.alerts, wish.alerts, follows.alerts, lambda _: trakt.sync_due(), scheduled_scan):
+    for task in (household.record_disks, household.auto_backup, core.monthly_report, tv.alerts, upcoming.alerts, wish.alerts, follows.alerts, lambda _: trakt.sync_due(), scheduled_scan):
         try:
             task(core.config())
         except Exception as e:                # une tâche en panne ne bloque pas les autres
@@ -342,7 +346,14 @@ class Handler(BaseHTTPRequestHandler):
                 kind, number = q.get("type"), int(q.get("id", "0"))
                 self.reply(200, cache.get(f"music:{kind}:{number}", 86400, lambda: music.of(kind, number)))
             elif url.path == "/api/news":
-                self.reply(200, cache.get("news", 1800, news.latest))
+                feed = cache.get("news", 1800, news.latest)
+                if q.get("title"):
+                    found = news.about(feed["items"], [q["title"][:80], q.get("original", "")[:80]])
+                    return self.reply(200, {**feed, "items": found})
+                titles = cache.get("news-titles", 3 * 3600, news.known_titles)
+                self.reply(200, {**feed, "items": news.tag(feed["items"], titles)})
+            elif url.path == "/api/calendar":
+                self.reply(200, planning.overview())
             elif url.path == "/api/purchases":
                 self.reply(200, purchases.listing())
             elif url.path == "/api/sagas":
@@ -371,6 +382,13 @@ class Handler(BaseHTTPRequestHandler):
             elif url.path == "/api/releases":
                 key = f"releases:{q.get('period', 'week')}:{q.get('source', 'tendances')}"
                 self.reply(200, cache.get(key, 900, lambda: discover.releases(q)))
+            elif url.path == "/api/wiki":
+                self.reply(200, wiki.of(q.get("type"), q.get("id", "0"), q.get("title", "")))
+            elif url.path == "/api/youtube":
+                self.reply(200, youtube.videos(q.get("topic"), q.get("title", ""), q.get("type")))
+            elif url.path == "/api/theme":
+                key = "theme:" + "&".join(f"{k}={v}" for k, v in sorted(q.items()))
+                self.reply(200, cache.get(key, 1800, lambda: themes.search(q)))
             elif url.path == "/api/gems":
                 key = f"gems:{q.get('days', '30')}:{q.get('min', '7')}"
                 self.reply(200, cache.get(key, 3 * 3600, lambda: discover.gems(q)))

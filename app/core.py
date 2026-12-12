@@ -25,7 +25,7 @@ BRANDS = {
     "Crunchyroll": {"crunchyroll"},
 }
 MY_PLATFORMS = ("Canal+", "Prime Video", "Apple TV+", "Paramount+", "OCS")   # pré-cochées
-SECRETS = ("plex_token", "radarr_key", "sonarr_key", "tmdb_key", "family_code", "trakt_secret", "omdb_key")
+SECRETS = ("plex_token", "radarr_key", "sonarr_key", "tmdb_key", "family_code", "trakt_secret", "omdb_key", "youtube_key")
 
 DEFAULTS = {
     "plex_url": "", "plex_token": "",
@@ -60,6 +60,7 @@ DEFAULTS = {
     "trakt_clean": False,        # un film vu sur Trakt compte comme vu pour le nettoyage
     "news_feeds": "https://www.allocine.fr/rss/news.xml\nhttps://www.ecranlarge.com/feed",
     "purchases_delete": False,   # supprimer du serveur les films achetés sur Apple TV
+    "youtube_key": "",           # vidéos lore, théories et actus dans les fiches (API YouTube, gratuite)
     "omdb_key": "",              # notes Rotten Tomatoes et Metacritic (omdbapi.com, gratuit)
     "jd_url": "",                # API locale de JDownloader (facultatif)
     "tv_url": "",                # programme TV au format XMLTV (vide = XML TV Fr)

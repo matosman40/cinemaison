@@ -8,6 +8,7 @@ import categories
 import core
 import discover
 import tv
+import upcoming
 
 SPORTS = ("", "foot", "rugby", "f1", "moto", "tennis", "basket")
 PRESETS = {
@@ -21,6 +22,12 @@ PRESETS = {
     "moto": {"label": "MotoGP", "sport": "moto", "words": []},
     "rg": {"label": "Roland-Garros", "sport": "tennis", "words": ["roland-garros", "roland garros"]},
 }
+# émissions : suivies par leur nom, rediffusions comprises dans le calendrier
+for key, name in (("pekin", "Pékin Express"), ("cauchemar", "Cauchemar en cuisine"), ("kohlanta", "Koh-Lanta"),
+                  ("topchef", "Top Chef"), ("pre", "L'amour est dans le pré"), ("voice", "The Voice"),
+                  ("patissier", "Le meilleur pâtissier"), ("boyard", "Fort Boyard")):
+    PRESETS[key] = {"label": name, "sport": "", "words": [name], "show": True}
+
 # « France » comme équipe d'une affiche, pas comme nom de chaîne (France 2, France Info…)
 NATION = re.compile(r"equipe de france|\bfrance\b(?! ?\d| info| tv| inter)\s*[-/–]\s*\w|\w\s*[-/–]\s*\bfrance\b(?! ?\d| info| tv| inter)")
 
@@ -33,12 +40,12 @@ def save(data):
     core._save("follows.json", data)
 
 
-def matches(follow, program):
+def matches(follow, program, replays=False):
     title, sub, cats, replay = program[3], program[4], program[6], program[7]
     head, kinds = tv.plain(f"{title} {sub}"), tv.plain(" ".join(cats))
-    if replay or "magazine" in kinds:
-        return False
     sport = follow.get("sport")
+    if replay and not replays or (sport or follow.get("nation")) and "magazine" in kinds:
+        return False
     if sport and not re.search(tv.THEMES[sport], f"{head} {kinds}"):
         return False
     if follow.get("nation"):
@@ -47,12 +54,12 @@ def matches(follow, program):
     return tv.matcher(words)(head) if words else bool(sport)
 
 
-def airings(follow, limit=6):
+def airings(follow, limit=6, replays=False):
     """Les prochains directs qui correspondent, une seule fois par affiche."""
     data, now = tv.load(), time.time()
     hidden, out, seen = tv.favorites()["hidden"], [], set()
     for p in data.get("programs", []):
-        if p[1] <= now or p[2] in hidden or not matches(follow, p):
+        if p[1] <= now or p[2] in hidden or not matches(follow, p, replays):
             continue
         key = (tv.plain(f"{p[3]} {p[4]}"), p[0])
         if key not in seen:
@@ -67,7 +74,25 @@ def listing():
     tv.refresh_later()
     items = [{**f, "next": airings(f) if f["kind"] == "tv" else []} for f in store()["items"]]
     used = {f.get("preset") for f in items}
-    return {"items": items, "presets": [{"key": k, "label": v["label"]} for k, v in PRESETS.items() if k not in used]}
+    return {"items": items, "presets": [{"key": k, "label": v["label"], "show": bool(v.get("show"))}
+                                        for k, v in PRESETS.items()
+                                        if k not in used and v["label"] not in {f["label"] for f in items}]}
+
+
+def tmdb_show(name):
+    """La série TMDB qui porte exactement ce nom : ses dates vont plus loin que le guide TV."""
+    cfg = core.config()
+    if not cfg["tmdb_key"]:
+        return 0
+    try:
+        found = core.tmdb(cfg, "/search/tv", query=name, language="fr-FR").get("results", [])
+    except RuntimeError:
+        return 0
+    wanted = tv.plain(name)
+    found = [x for x in found if isinstance(x, dict) and x.get("id")]
+    same = [x for x in found if wanted in (tv.plain(x.get("name", "")), tv.plain(x.get("original_name", "")))]
+    same.sort(key=lambda x: ("FR" not in x.get("origin_country", []), -x.get("popularity", 0)))
+    return same[0]["id"] if same else 0
 
 
 def credits(cfg, person):
@@ -85,6 +110,9 @@ def credits(cfg, person):
 
 def add(body):
     known = sorted(credits(core.config(), int(body["person"]))) if body.get("person") else []
+    show = PRESETS.get(body.get("preset"), {}).get("show") or body.get("show") and not body.get("person")
+    name = PRESETS.get(body.get("preset"), {}).get("label") or " ".join(str(body.get("word", "")).split())[:60]
+    series = tmdb_show(name) if show and len(name) > 1 else 0
     with core.file_lock:
         data = store()
         if len(data["items"]) >= 40:
@@ -101,17 +129,24 @@ def add(body):
             sport = body.get("sport") if body.get("sport") in SPORTS else ""
             if len(tv.plain(word)) < 2:
                 raise RuntimeError("Écris au moins deux lettres.")
-            item = {"kind": "tv", "label": word, "words": [word], "sport": sport}
+            item = {"kind": "tv", "label": word, "words": [word], "sport": "" if show else sport, "show": bool(show)}
+        if series:
+            item["tmdb"] = series
         if any(f["label"] == item["label"] and f.get("sport") == item.get("sport") for f in data["items"]):
             raise RuntimeError("Tu suis déjà " + item["label"] + ".")
         data["items"].append({"id": secrets.token_hex(4), **item})
         save(data)
+    if series:
+        upcoming.follow("tv", series, True)
     return listing()
 
 
 def remove(follow_id):
     with core.file_lock:
         data = store()
+        for f in data["items"]:
+            if f["id"] == follow_id and f.get("tmdb"):
+                upcoming.forget("tv", f["tmdb"])
         data["items"] = [f for f in data["items"] if f["id"] != follow_id]
         save(data)
     return listing()

@@ -926,6 +926,42 @@ def main():
         assert not follows.matches(bleus, p), p
     assert follows.matches(psg, prog("Football", "Paris-SG / OM")) and not follows.matches(psg, prog("Football", "Paris FC / Nice"))
 
+    import household, planning, themes, youtube
+    assert youtube.videos("lore", "Dune", "movie") == {"items": [], "query": '"Dune" film lore univers expliqué', "key": False}
+    real, asked = core.request, []
+    core.save_config({"youtube_key": "yk"})
+    core.request = lambda method, url, **kw: asked.append(url) or {"items": [
+        {"id": {"videoId": "a1"}, "snippet": {"title": "Autre chose"}},
+        {"id": {"videoId": "b2"}, "snippet": {"title": "Dune : la théorie d&#39;Arrakis", "publishedAt": "2026-01-02T10:00:00Z"}}]}
+    got = youtube.videos("theory", "Dune", "movie")
+    assert [v["key"] for v in got["items"]] == ["b2"] and got["items"][0]["name"] == "Dune : la théorie d'Arrakis", got
+    assert youtube.videos("theory", "Dune", "movie") == got and len(asked) == 1      # gardé une journée
+    core.request = real
+    import wiki
+    intro, parts = wiki.split("Un film.\n\n== Synopsis ==\n" + "histoire " * 20 + "\n\n=== Suite ===\nfin\n\n== Accueil ==\n"
+                              + "bon " * 30 + "\n== Notes et références ==\n" + "x " * 90)
+    assert intro == "Un film." and [(s["title"], s["spoiler"]) for s in parts] == [("Synopsis", True), ("Accueil", False)], parts
+    assert "Suite" in parts[0]["text"] and "===" not in parts[0]["text"]
+    assert themes.terms("dinosaure") == ["dinosaur"] and themes.terms("Voyage dans le temps")[0] == "time travel"
+    assert themes.terms("Fantômes") == ["ghost"] and themes.terms("cyberpunk") == ["cyberpunk"]
+    kohlanta = follows.PRESETS["kohlanta"]
+    assert follows.matches(kohlanta, prog("Koh-Lanta", "", "Magazine")) and not follows.matches(kohlanta, prog("Top Chef"))
+    assert not follows.matches(kohlanta, prog("Koh-Lanta", replay=True))
+    assert follows.matches(kohlanta, prog("Koh-Lanta", replay=True), replays=True)
+    plan = planning.from_tmdb({"soon": [{"type": "tv", "id": 1, "title": "Pékin Express", "poster": "", "included": [],
+                                         "genres": [10764], "origin": "FR", "next": None, "dates": [],
+                                         "episodes": [{"date": "2099-01-01", "season": 2, "episode": 3}]}]}, "2026-01-01")
+    assert [(e["kind"], e["date"], e["detail"]) for e in plan] == [("show", "2099-01-01", "Saison 2, épisode 3")], plan
+    assert "events" in planning.overview()
+    note = {"title": "Dune : la suite annoncée", "text": "Le film arrive", "category": "News - Sorties ciné"}
+    assert news.mentions(note, "Dune") and not news.mentions({**note, "title": "une dune", "text": ""}, "Dune")
+    tagged = news.tag([note], [{"type": "movie", "id": 5, "title": "Dune"}])[0]
+    assert tagged["related"]["id"] == 5 and tagged["kind"] == "movie"
+    assert news.classify({"title": "JT", "text": "", "category": "News - Emissions - Mags"}) == "other"
+    import shutil
+    shutil.rmtree(os.path.join(core.DATA_DIR, "sauvegardes"), ignore_errors=True)   # le planificateur a pu passer
+    assert household.auto_backup(core.config()) is True and household.auto_backup(core.config()) is False
+
     keep = core.config()
     noon = datetime.datetime.now().replace(hour=12, minute=0, second=0, microsecond=0)
     start = int(noon.timestamp()) + 20 * 60

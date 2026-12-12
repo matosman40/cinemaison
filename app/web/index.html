@@ -42,7 +42,7 @@
     <p class="mut" id="gemInfo" aria-live="polite"></p><div class="rail" id="gemRail"></div><button type="button" class="wide" id="gemAll">Tout voir</button></div>
   <div id="followBlock" hidden><h2>Tes prochains rendez-vous</h2><div id="followNext"></div></div>
   <div id="trailerBlock" hidden><h2>Bandes-annonces à venir</h2><div class="rail clips" id="trailerRail"></div></div>
-  <div id="newsBlock" hidden><h2>Actus cinéma et séries</h2><div id="newsList"></div><button type="button" class="wide" id="newsMore">Plus d'actus</button></div>
+  <div id="newsBlock" hidden><h2>Actus cinéma et séries</h2><div class="seg" id="newsKind" role="group" aria-label="Sujet des actus"><button type="button" data-v="all" aria-pressed="true">Films et séries</button><button type="button" data-v="movie" aria-pressed="false">Films</button><button type="button" data-v="tv" aria-pressed="false">Séries</button></div><div id="newsList"></div><button type="button" class="wide" id="newsMore">Plus d'actus</button></div>
   <div id="wishBlock" hidden><h2>Ma liste</h2><div class="rail" id="wishRail"></div></div>
   <div id="greatBlock" hidden><h2>À ne pas rater</h2><p class="mut">Notés 8 et plus sur IMDb, dans tes abonnements, pas encore vus.</p><div class="rail" id="greatRail"></div></div>
   <div id="recentBlock" hidden>
@@ -140,7 +140,7 @@
   <div class="cats" id="whereCats"></div>
   <button type="button" class="link" id="catEdit">Modifier les catégories</button>
   <button type="button" class="wide" id="buyOpen">Mes achats Apple TV</button>
-  <div class="seg" id="whereKind"><button type="button" data-v="foryou" aria-pressed="true">Pour moi</button><button type="button" data-v="soon" aria-pressed="false">À venir</button><button type="button" data-v="seen" aria-pressed="false">Vus</button><button type="button" data-v="all" aria-pressed="false">Chercher</button></div>
+  <div class="seg" id="whereKind"><button type="button" data-v="foryou" aria-pressed="true">Pour moi</button><button type="button" data-v="soon" aria-pressed="false">Calendrier</button><button type="button" data-v="seen" aria-pressed="false">Vus</button><button type="button" data-v="all" aria-pressed="false">Chercher</button></div>
   <div id="tonightView" hidden>
     <h2>Ce soir</h2>
     <div class="seg" id="tnWho"><button type="button" data-v="all" aria-pressed="true">Entre adultes</button><button type="button" data-v="kids" aria-pressed="false">Avec les enfants</button></div>
@@ -160,9 +160,19 @@
   </div>
   <div id="forYou"><p class="mut" id="fyInfo" role="status"></p><button type="button" class="wide pri" id="fyRandom" hidden>Que regarder ce soir ?</button><div id="fyRows"></div></div>
   <div id="soon" hidden>
-    <form id="followForm"><div class="search"><svg aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="followQuery" enterkeyhint="search" placeholder="Ajouter une série que je regarde" aria-label="Ajouter une série à suivre"></div></form>
+    <div id="cal">
+      <div class="calHead"><button type="button" id="calPrev" aria-label="Mois précédent">‹</button><h2 id="calTitle" aria-live="polite"></h2><button type="button" id="calNext" aria-label="Mois suivant">›</button></div>
+      <div class="pills" id="calKind"><button type="button" data-v="all" aria-pressed="true">Tout</button><button type="button" data-v="series" aria-pressed="false">Séries</button><button type="button" data-v="movie" aria-pressed="false">Films</button><button type="button" data-v="show" aria-pressed="false">Émissions</button><button type="button" data-v="sport" aria-pressed="false">Sport</button></div>
+      <div class="calGrid" id="calWeek" aria-hidden="true"><span>L</span><span>M</span><span>M</span><span>J</span><span>V</span><span>S</span><span>D</span></div>
+      <div class="calGrid" id="calDays"></div>
+      <p class="mut" id="calInfo" role="status"></p>
+      <div id="calList"></div>
+    </div>
+    <h3>Ajouter au calendrier</h3>
+    <div class="choices" id="showPresets"></div>
+    <form id="followForm"><div class="search"><svg aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="followQuery" enterkeyhint="search" placeholder="Série ou émission" aria-label="Ajouter une série ou une émission"></div></form>
     <div id="followResults"></div>
-    <p class="mut" id="soonInfo" role="status"></p><div id="soonRows"></div><a class="wideLink" id="ics" href="/api/calendar.ics" download="series.ics" hidden>Ajouter ces dates au calendrier du téléphone</a>
+    <p class="mut" id="soonInfo" role="status"></p><div id="soonRows"></div><a class="wideLink" id="ics" href="/api/calendar.ics" download="calendrier.ics" hidden>Ajouter ces dates au calendrier du téléphone</a>
     <div id="airingNow" hidden><h2>Nouveaux épisodes sur tes abonnements</h2><p class="mut">Tu en regardes une ? Touche-la puis « Suivre ».</p><div class="rail" id="airingRail"></div></div></div>
   <div id="history" hidden>
     <div class="search"><svg aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="hQuery" placeholder="Titre ou année" aria-label="Chercher dans l'historique"></div>
@@ -171,6 +181,18 @@
     <button type="button" class="wide" id="hMore" hidden>Afficher plus</button>
   </div>
   <div id="whereAll" hidden>
+  <h3>Par thème</h3>
+  <form id="themeForm" class="search"><svg aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="themeQuery" enterkeyhint="search" placeholder="Dinosaures, voyage dans le temps…" aria-label="Chercher par thème" maxlength="40"><button class="pri">Chercher</button></form>
+  <div class="pills" id="themeChips"></div>
+  <div id="themeBox" hidden>
+    <div class="seg" id="themeKind"><button type="button" data-v="movie" aria-pressed="true">Films</button><button type="button" data-v="tv" aria-pressed="false">Séries</button></div>
+    <div class="seg" id="themeSort"><button type="button" data-v="popular" aria-pressed="true">Populaires</button><button type="button" data-v="note" aria-pressed="false">Mieux notés</button></div>
+    <label class="sw">Seulement dans mes abonnements<input type="checkbox" id="themeMine"></label>
+    <p class="mut" id="themeInfo" role="status"></p><div class="grid" id="themeGrid"></div>
+    <button type="button" class="wide" id="themeMore" hidden>Voir plus</button>
+    <button type="button" class="wide" id="themeKeep" hidden>Garder ce thème en catégorie</button>
+  </div>
+  <h3>Par titre ou par personne</h3>
   <form id="searchForm" class="search"><svg aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="query" enterkeyhint="search" placeholder="Titre, réalisateur, acteur" aria-label="Chercher un titre"><button class="pri">Chercher</button></form>
   <div class="filters" id="filters">
     <select id="dType" aria-label="Type"><option value="movie">Films</option><option value="tv">Séries</option></select>
@@ -228,6 +250,10 @@
   <details class="panel"><summary>Notes Rotten Tomatoes et Metacritic</summary>
     <p class="mut">Crée une clé gratuite sur omdbapi.com (rubrique « API Key », 1000 demandes par jour), active-la depuis l'e-mail reçu, puis colle-la ici. AlloCiné ne fournit pas ses notes : la fiche propose un lien vers sa page.</p>
     <input type="password" name="omdb_key" placeholder="Clé OMDb" autocomplete="new-password" aria-label="Clé OMDb">
+  </details>
+  <details class="panel"><summary>Vidéos YouTube (lore, théories, actus)</summary>
+    <p class="mut">Sans clé, les fiches ouvrent la recherche dans YouTube. Avec une clé gratuite, les vidéos s'affichent ici : sur console.cloud.google.com, crée un projet, active « YouTube Data API v3 », puis crée une clé d'API.</p>
+    <input type="password" name="youtube_key" placeholder="Clé API YouTube" autocomplete="new-password" aria-label="Clé API YouTube">
   </details>
   <details class="panel"><summary>Actualités et achats Apple TV</summary>
     <label class="f">Flux d'actualités (une adresse par ligne, 6 au maximum)<textarea name="news_feeds" rows="3" spellcheck="false"></textarea></label>

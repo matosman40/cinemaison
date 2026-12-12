@@ -361,3 +361,34 @@ a.tag.out{display:inline-flex;align-items:center;min-height:36px;padding:0 14px;
 #newsBlock,#trailerBlock,#followBlock{margin-top:22px}
 .cats button{border-bottom-width:3px;border-bottom-style:solid}
 #gemBlock{margin-top:22px}#gemBlock .seg{margin:10px 0 0}#gemBlock .seg button{font-size:14px;padding:0 4px}
+.calHead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:14px 0 8px}
+.calHead h2{margin:0;font-size:20px}
+.calHead button{width:48px;min-height:44px;font-size:24px;background:var(--surface);color:var(--text)}
+.calHead button:disabled{opacity:.3}
+.calGrid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}
+#calWeek{margin:10px 0 4px;font-size:12px;color:var(--mut)}
+#calDays button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:46px;padding:0;border-radius:12px;background:var(--surface);color:var(--text);font-weight:600;font-size:14px}
+#calDays button:disabled{background:none;color:var(--mut);opacity:.45}
+#calDays button.today{box-shadow:inset 0 0 0 2px var(--accent)}
+#calDays button[aria-pressed=true]{background:var(--accent);color:var(--on-accent)}
+.dots2{display:flex;gap:3px;height:6px}
+.dots2 i,.calRow{--c:var(--accent)}
+.dots2 i{width:6px;height:6px;border-radius:50%;background:var(--c)}
+.dots2 i.series,.calRow.series{--c:#4cc3ff}.dots2 i.movie,.calRow.movie{--c:#c08bff}
+.dots2 i.show,.calRow.show{--c:#ff8fc7}.dots2 i.sport,.calRow.sport{--c:var(--ok)}
+#calDays button[aria-pressed=true] .dots2 i{background:var(--on-accent)}
+#calList h4{margin:16px 0 8px}
+.calRow{display:flex;gap:10px;align-items:flex-start;width:100%;min-height:52px;margin-bottom:6px;padding:10px 12px;border:0;border-left:4px solid var(--c);border-radius:12px;background:var(--surface);color:var(--text);text-align:left;font-weight:400}
+.calRow .when{flex:0 0 62px;font-size:12px;font-weight:700;color:var(--mut);margin:2px 0 0}
+.calRow .info{display:flex;flex-direction:column;gap:2px;min-width:0;font-size:13px;color:var(--mut)}
+.calRow .info b{font-size:15px;color:var(--text)}
+#newsKind{margin:10px 0}#newsKind button{font-size:14px;padding:0 4px}
+button.related{margin:0 0 8px;min-height:40px;font-size:13px}
+#where[data-k=soon] :is(#whereCats,#catEdit,#buyOpen),#where[data-k=all] :is(#whereCats,#catEdit,#buyOpen){display:none}
+#themeKind{scroll-margin-top:12px}
+details.wiki{margin:0 0 6px;border-radius:12px;background:var(--surface)}
+details.wiki summary{min-height:44px;padding:11px 12px;font-weight:600;cursor:pointer}
+details.wiki p{margin:0;padding:0 12px 12px}
+.wikiText{white-space:pre-line;line-height:1.55;overflow-wrap:anywhere}
+.tags.links a{display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:99px;background:var(--surface);color:var(--text);font-size:14px;text-decoration:none}
+details.wiki,.tags.links a{border:1px solid color-mix(in srgb,var(--text) 16%,transparent)}

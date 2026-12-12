@@ -1,6 +1,7 @@
 """Serveur : ajout de séries, téléchargements en cours, place disque et sauvegarde des réglages."""
 import datetime
 import json
+import os
 import time
 import urllib.parse
 
@@ -124,6 +125,22 @@ def backup():
     files = {name: core._load(name, None) for name in FILES}
     return {"app": "plexnettoyeur", "version": 1, "date": time.strftime("%Y-%m-%d"),
             "files": {name: data for name, data in files.items() if data is not None}}
+
+
+def auto_backup(cfg, keep=4):
+    """Une sauvegarde par semaine dans /data/sauvegardes, les quatre dernières gardées."""
+    folder = os.path.join(core.DATA_DIR, "sauvegardes")
+    os.makedirs(folder, exist_ok=True)
+    have = sorted(n for n in os.listdir(folder) if n.endswith(".json"))
+    if have and time.time() - os.path.getmtime(os.path.join(folder, have[-1])) < 7 * 86400:
+        return False
+    data = backup()
+    if not data["files"]:
+        return False
+    core._save(os.path.join("sauvegardes", time.strftime("%Y-%m-%d") + ".json"), data)
+    for old in sorted(n for n in os.listdir(folder) if n.endswith(".json"))[:-keep]:
+        os.remove(os.path.join(folder, old))
+    return True
 
 
 def restore(data):
