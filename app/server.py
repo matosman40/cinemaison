@@ -12,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlencode, urlsplit
 import urllib.request
 
+import cache
 import core
 import discover
 import foryou
@@ -91,6 +92,7 @@ def background(**kwargs):
     def job():
         try:
             core.run(**kwargs)
+            cache.clear()
         except Exception as e:
             print("erreur :", e, flush=True)
 
@@ -130,7 +132,30 @@ def state():
             "log": core.logs()[-100:], "busy": core.lock.locked()}
 
 
+STATIC = {name: "public, max-age=604800" for name in ("/icon.png", "/font.woff2")}
+_etags = {}
+
+
+def warm():
+    """Prépare l'accueil avant la première visite."""
+    cfg = core.config()
+    jobs = []
+    if cfg["plex_url"] and cfg["plex_token"]:
+        jobs.append(("recent", history.recent))
+    if cfg["tmdb_key"]:
+        jobs.append(("releases:week:tendances", lambda: discover.releases({"period": "week"})))
+        jobs.append(("upcoming", upcoming.overview))
+    for key, build in jobs:
+        try:
+            cache.get(key, 600, build)
+        except Exception as e:
+            print("préparation :", e, flush=True)
+
+
 class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"          # une seule connexion pour toutes les images et données
+    timeout = 60
+
     def reply(self, code, body, kind="application/json", extra=(), cache="no-store"):
         data = body if isinstance(body, bytes) else json.dumps(body).encode()
         # les grosses listes (collection, programme) passent bien mieux compressées sur mobile
@@ -139,6 +164,8 @@ class Handler(BaseHTTPRequestHandler):
             data = gzip.compress(data, 5)
             extra = [*extra, ("Content-Encoding", "gzip")]
         self.send_response(code)
+        if self.close_connection:
+            self.send_header("Connection", "close")
         self.send_header("Content-Type", kind + "; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", cache)
@@ -167,8 +194,21 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200, {"ok": True}, extra=[("Set-Cookie", cookie)])
 
     def file(self, name, kind):
-        with open(os.path.join(WEB, name), "rb") as f:
-            self.reply(200, f.read(), kind)
+        """Fichiers de l'interface : revalidés par empreinte, pour ne pas tout recharger à chaque visite."""
+        path = os.path.join(WEB, name)
+        changed = os.stat(path).st_mtime_ns
+        if _etags.get(name, (None,))[0] != changed:
+            with open(path, "rb") as f:
+                data = f.read()
+            _etags[name] = changed, data, '"' + hashlib.sha256(data).hexdigest()[:20] + '"'
+        _, data, tag = _etags[name]
+        policy = STATIC.get("/" + name, "no-cache")
+        if self.headers.get("If-None-Match") == tag:
+            self.send_response(304)
+            self.send_header("ETag", tag)
+            self.send_header("Cache-Control", policy)
+            return self.end_headers()
+        self.reply(200, data, kind, [("ETag", tag)], policy)
 
     def image(self, path, width, height):
         # uniquement des images de la médiathèque Plex, jamais une adresse libre
@@ -199,16 +239,16 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/family":
                 self.reply(200, library.family())
             elif url.path == "/api/foryou":
-                self.reply(200, foryou.suggestions())
+                self.reply(200, cache.get("foryou", 600, foryou.suggestions))
             elif url.path == "/api/upcoming":
-                self.reply(200, upcoming.overview())
+                self.reply(200, cache.get("upcoming", 900, upcoming.overview))
             elif url.path == "/api/calendar.ics":
                 self.reply(200, upcoming.ics().encode(), "text/calendar",
                            [("Content-Disposition", 'attachment; filename="series.ics"')])
             elif url.path == "/api/recent":
-                self.reply(200, history.recent())
+                self.reply(200, cache.get("recent", 120, history.recent))
             elif url.path == "/api/history":
-                self.reply(200, history.listing())
+                self.reply(200, cache.get("history", 600, history.listing))
             elif url.path == "/api/dates":
                 self.reply(200, upcoming.dates(q.get("type"), q.get("id", "0")))
             elif url.path == "/api/trakt":
@@ -239,7 +279,8 @@ class Handler(BaseHTTPRequestHandler):
             elif url.path == "/api/reviews":
                 self.reply(200, library.reviews(q.get("k", "0")))
             elif url.path == "/api/releases":
-                self.reply(200, discover.releases(q))
+                key = f"releases:{q.get('period', 'week')}:{q.get('source', 'tendances')}"
+                self.reply(200, cache.get(key, 900, lambda: discover.releases(q)))
             elif url.path == "/api/discover":
                 self.reply(200, discover.discover(q))
             elif url.path == "/api/genres":
@@ -269,10 +310,14 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         # en-tête impossible à ajouter depuis un autre site (protection CSRF)
         if self.headers.get("X-Requested-With") != "plexnettoyeur":
+            self.close_connection = True        # le corps n'a pas été lu
             return self.reply(403, {"error": "requête refusée"})
         try:
             length = int(self.headers.get("Content-Length") or 0)
-            body = json.loads(self.rfile.read(max(0, min(length, 1_000_000))) or b"{}")
+            if not 0 <= length <= 1_000_000:
+                self.close_connection = True
+                return self.reply(413, {"error": "requête trop grande"})
+            body = json.loads(self.rfile.read(length) or b"{}")
             if self.path == "/api/setup":
                 with core.file_lock:
                     if has_password():
@@ -298,6 +343,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, library.family_keep(body["id"], body.get("name", "")))
             if role != "admin":
                 return self.reply(403, {"error": "réservé à l'administrateur"})
+            if self.path not in ("/api/trakt/poll", "/api/scan"):
+                cache.clear()
             if self.path == "/api/config":
                 code = str(body.get("family_code", ""))
                 if code not in ("", "********") and (len(code) < 6 or check_password(code)):
@@ -389,6 +436,7 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     threading.Thread(target=scheduler, daemon=True).start()
+    threading.Thread(target=warm, daemon=True).start()
     threading.Thread(target=discover.ratings, args=([],), daemon=True).start()   # notes IMDb d'avance
     print(f"PlexNettoyeur sur le port {PORT}", flush=True)
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()

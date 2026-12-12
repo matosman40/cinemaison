@@ -275,10 +275,11 @@ def alerts(cfg):
             what = f", saison {now['season']}" if now["season"] else ""
             news.append(f"{item['title']}{what} : disponible sur {', '.join(item['included'])}")
         known[key] = now
-    if news and not core.notify(cfg, "Tes séries et films", "\n".join(news[:10])):
-        return 0
+    sent = not news or core.notify(cfg, "Tes séries et films", "\n".join(news[:10]))
     with file_lock:
         data = store()
-        data.update(known=known, day=today)
+        data["day"] = today                  # ntfy en panne : nouvel essai demain, pas toutes les 30 s
+        if sent:
+            data["known"] = known
         core._save("agenda.json", data)
-    return len(news)
+    return len(news) if sent else 0

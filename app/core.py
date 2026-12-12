@@ -233,10 +233,14 @@ def request(method, url, headers=None, body=None, params=None):
             raw = resp.read()
     except urllib.error.HTTPError as e:
         # l'URL n'est pas reprise : elle peut contenir la clé TMDB
+        if e.code in (401, 403):
+            host = urllib.parse.urlsplit(url).netloc
+            raise RuntimeError(f"{host} : clé refusée, vérifie-la dans les réglages") from None
         raise RuntimeError(f"{urllib.parse.urlsplit(url).path} : erreur HTTP {e.code}") from None
     except (urllib.error.URLError, OSError) as e:
         host = urllib.parse.urlsplit(url).netloc
-        raise RuntimeError(f"{host} injoignable ({getattr(e, 'reason', e)})") from None
+        print(f"{host} : {getattr(e, 'reason', e)}", flush=True)   # détail dans le journal Docker
+        raise RuntimeError(f"{host} injoignable : vérifie que le service répond et son adresse dans les réglages") from None
     try:
         return json.loads(raw) if raw.strip() else None
     except ValueError:

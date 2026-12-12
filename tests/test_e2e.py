@@ -469,6 +469,20 @@ def main():
     assert fresh["movies"] and stamps == sorted(stamps, reverse=True) and all(m["owned"] for m in fresh["movies"]), fresh
     assert len({s["title"] for s in fresh["shows"]}) == len(fresh["shows"]), fresh
 
+    # cache : réponse immédiate, mise à jour à part, vidé après une modification
+    import cache
+    calls = []
+    build = lambda: calls.append(1) or len(calls)
+    assert [cache.get("t", 60, build), cache.get("t", 60, build)] == [1, 1] and len(calls) == 1
+    assert cache.get("t", 0, build) == 1          # périmé : ancienne valeur tout de suite
+    for _ in range(100):
+        if cache.get("t", 60, build) == 2:
+            break
+        time.sleep(0.02)
+    assert cache.get("t", 60, build) == 2
+    cache.clear()
+    assert cache.get("t", 60, build) == 3
+
     # programme TV : familles de chaînes, thèmes, favoris et rappel
     import tv
     assert [tv.group_of(n) for n in ("Canal+", "Canal+ Sport 360", "Canal+ Docs", "beIN SPORTS 1", "Ciné+ Frisson",
@@ -657,6 +671,16 @@ def main():
     assert status("/api/state", headers={"Cookie": mixed})[0] == 200
     assert status("/api/state", headers={"Cookie": cookie})[0] == 200
     assert status("/api/delete", {"keys": []}, {"Cookie": cookie})[0] == 403, "CSRF"
+    # connexion conservée entre deux requêtes, interface revalidée sans être renvoyée
+    import http.client
+    link = http.client.HTTPConnection("127.0.0.1", web.server_port, timeout=10)
+    link.request("GET", "/app.js")
+    first = link.getresponse()
+    first.read()
+    link.request("GET", "/app.js", headers={"If-None-Match": first.headers["ETag"]})
+    again = link.getresponse()
+    assert (first.version, again.status, again.read()) == (11, 304, b""), (first.version, again.status)
+    link.close()
     auth = {**head, "Cookie": cookie}
     for bad in ("/etc/passwd", "/library/metadata/../../identity", "http://exemple.fr/x.jpg"):
         assert status("/api/image?p=" + bad, headers=auth)[0] == 404, bad

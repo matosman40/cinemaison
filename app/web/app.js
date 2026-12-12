@@ -41,7 +41,7 @@ function icon(name) {
 }
 function picture(src, className, fallback) {
   if (!src) return fallback || "";
-  const p = el("img", {src, alt: "", className, loading: "lazy"});
+  const p = el("img", {src, alt: "", className, loading: "lazy", decoding: "async"});
   p.onerror = () => p.replaceWith(fallback || "");
   return p;
 }
@@ -138,6 +138,7 @@ function followButton(r, d) {
     await api("/api/follow", {type: r.type, id: r.id, on: !d.followed});
     closeSheet(); toast(d.followed ? "Retiré du calendrier" : "Ajouté au calendrier");
     if (tab === "where" && whereKind === "soon") loadSoon();
+    if (tab === "home") loadHomeSoon();
   }));
   return b;
 }
@@ -182,28 +183,32 @@ async function loadSoon() {
     d.soon.length + d.new.length + d.waiting.length + d.films.length ? "" : empty("Rien pour le moment. Les séries vues dans Plex ou Trakt arrivent ici ; tu peux aussi toucher « Suivre » sur une fiche."),
     d.ended ? el("p", {className: "mut", textContent: `${d.ended} série(s) terminée(s) ou annulée(s) non affichée(s).`}) : "");
 }
+let whereTicket = 0;
 async function openWhere(r) {
+  const ticket = ++whereTicket;
   const head = () => [picture(r.backdrop, "art", el("div", {className: "gap"})), el("h2", {textContent: r.title}),
     el("p", {className: "mut", textContent: dateText(r)}), el("div", {className: "tags"}, note(r))];
   sheet(...head(), el("p", {className: "mut", textContent: "Recherche des offres…"}));
   $("#sheet").scrollTop = 0;
-  let d, when = null;
+  let d;
   const later = api(`/api/dates?type=${r.type}&id=${r.id}`).catch(() => null);
-  try { d = await api(`/api/where?type=${r.type}&id=${r.id}`); when = await later; }
+  const slot = el("div"), follow = el("div");
+  try { d = await api(`/api/where?type=${r.type}&id=${r.id}`); }
   catch (e) { return sheet(...head(), el("p", {textContent: e.message}), el("p", {textContent: r.summary})); }
-  if (!$("#sheet").open) return;
+  if (!$("#sheet").open || ticket !== whereTicket) return;
+  later.then(when => { slot.replaceChildren(datesBlock(when)); follow.replaceChildren(followButton(r, when)); });
   const block = (label, list) => list.length ? el("div", {}, el("h4", {textContent: label}),
     el("div", {className: "tags"}, ...list.map(chip))) : "";
   const nothing = !(d.included.length || d.other.length || d.free.length || d.rent.length || d.buy.length);
   sheet(...head(), el("p", {textContent: r.summary}),
     el("p", {className: "server" + (d.server ? " yes" : ""), textContent: d.server === null ? "Serveur impossible à vérifier" : d.server ? "Déjà sur ton serveur" : "Pas trouvé sur ton serveur"}),
-    datesBlock(when),
+    slot,
     block("Inclus dans tes abonnements", d.included), block("Gratuit ou avec publicité", d.free),
     block("Autres abonnements", d.other), block("Location", d.rent), block("Achat", d.buy),
     nothing ? el("p", {textContent: "Aucune offre référencée pour le moment."}) : "",
     r.type === "tv" ? el("p", {className: "mut", textContent: "Pour une série, l'offre peut varier selon la saison."}) : "",
     r.type === "movie" && d.server === false && S.config.radarr_url ? addButton(r) : "",
-    followButton(r, when), seenButton(r));
+    follow, seenButton(r));
 }
 function seenButton(r) {
   const b = button(r.seen ? "Le proposer à nouveau" : "Déjà vu, ne plus proposer", "wide", guard(async () => {
@@ -868,6 +873,7 @@ $("#famOut").onclick = guard(async () => { await api("/api/logout", {}); locatio
 /* ---------- accueil : sorties du jour et de la semaine ---------- */
 let period = "week", source = "tendances", hTicket = 0;
 let homeTime = 0;
+const releaseCache = new Map();
 let recent = null, recentKind = "movies";
 function drawRecent() {
   $("#recentBlock").hidden = !recent || !(recent.movies.length || recent.shows.length);
@@ -902,17 +908,25 @@ async function loadHome() {
   homeTime = Date.now();
   loadRecent();
   loadHomeSoon();
-  $("#homeMovies").replaceChildren(...skeletons(4));
-  $("#homeSeries").replaceChildren(...skeletons(4));
-  $("#hero").replaceChildren(el("div", {className: "hero sk"}));
+  const key = period + source, known = releaseCache.get(key);
+  if (known) drawHome(known);
+  else {
+    $("#homeMovies").replaceChildren(...skeletons(4));
+    $("#homeSeries").replaceChildren(...skeletons(4));
+    $("#hero").replaceChildren(el("div", {className: "hero sk"}));
+  }
   let d;
   try { d = await api(`/api/releases?period=${period}&source=${source}`); }
   catch (e) {
-    if (ticket !== hTicket) return;
+    if (ticket !== hTicket || known) return;
     $("#hero").replaceChildren(); $("#homeSeries").replaceChildren();
     return $("#homeMovies").replaceChildren(empty(e.message));
   }
   if (ticket !== hTicket) return;
+  releaseCache.set(key, d);
+  if (!known || JSON.stringify(known) !== JSON.stringify(d)) drawHome(d);
+}
+function drawHome(d) {
   const when = period === "day" ? "aujourd'hui" : "ces 7 derniers jours";
   const titles = {tendances: ["Films qui montent", "Séries qui montent"], cinema: ["Films au cinéma", "Nouvelles séries"],
     vod: ["Films en VOD", "Nouveaux épisodes en VOD"], plateformes: ["Films sur les plateformes", "Épisodes sur les plateformes"],
@@ -1257,7 +1271,12 @@ $("#del").onclick = guard(async () => {
 });
 start().catch(e => { if (!e.silent) toast(e.message); });
 // suit les analyses automatiques sans recharger la page
-setInterval(() => { if (!$("#app").hidden && !document.hidden) refresh().catch(() => {}); }, 4000);
+let polled = 0;                 // toutes les 2 s pendant une analyse, sinon toutes les 15 s
+setInterval(() => {
+  if ($("#app").hidden || document.hidden || !(S && S.busy || Date.now() - polled >= 15000)) return;
+  polled = Date.now();
+  refresh().catch(() => {});
+}, 2000);
 document.addEventListener("visibilitychange", () => {
   if (document.hidden || $("#app").hidden) return;
   refresh().catch(() => {});
