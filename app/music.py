@@ -9,7 +9,7 @@ JOBS = ("Original Music Composer", "Music")
 
 
 def apple(path, **params):
-    return core.request("GET", ITUNES + path, {"User-Agent": "PlexNettoyeur"},
+    return core.request("GET", ITUNES + path, {"User-Agent": "CineMaison"},
                         params={"country": "FR", **params}) or {}
 
 

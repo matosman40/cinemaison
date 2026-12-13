@@ -150,7 +150,7 @@ def auto_backup(cfg, keep=4):
 
 def restore(data):
     if not isinstance(data, dict) or data.get("app") != "plexnettoyeur" or not isinstance(data.get("files"), dict):
-        raise RuntimeError("Ce fichier n'est pas une sauvegarde PlexNettoyeur.")
+        raise RuntimeError("Ce fichier n'est pas une sauvegarde CinéMaison.")
     files = {n: v for n, v in data["files"].items() if n in FILES and isinstance(v, (dict, list))}
     if not files:
         raise RuntimeError("La sauvegarde est vide.")

@@ -1,6 +1,9 @@
-# PlexNettoyeur
+# CinéMaison
 
-Application web (Docker) pensée pour le téléphone, qui supprime de ton serveur les films et épisodes :
+Application web (Docker) pensée pour le téléphone : quoi regarder ce soir, ce qui sort, le programme TV, un quiz
+en famille, et le ménage de ton serveur.
+
+Le ménage supprime les films et épisodes :
 
 - **déjà vus** dans Plex ;
 - **inclus dans tes abonnements** (Canal+, Prime Video, Netflix, Disney+, Apple TV+, Paramount+, Max, OCS… à activer un par un), d'après les données
@@ -123,7 +126,7 @@ la suppression des fichiers.
 Les films et séries vus sont importés toutes les 6 heures. Ils ne comptent pour le nettoyage que si
 l'option correspondante est activée.
 
-PlexNettoyeur utilise Trakt mais n'est ni approuvé ni certifié par Trakt. Confidentialité :
+CinéMaison utilise Trakt mais n'est ni approuvé ni certifié par Trakt. Confidentialité :
 l'historique est seulement lu, reste sur ton serveur et n'est transmis à personne.
 
 ## Supprimer des films JDownloader
@@ -164,7 +167,7 @@ Le dépôt doit être **public** (il ne contient aucun mot de passe ni clé).
 1. Attendre que l'onglet **Actions** du dépôt soit au vert (l'image est alors publiée).
 2. CasaOS > **App Store** > « Plus d'apps » / *Add Source*, coller :
    `https://github.com/matosman40/plexnettoyeur/archive/refs/heads/main.zip`
-3. Installer **PlexNettoyeur**, puis l'ouvrir : on choisit le mot de passe à la première ouverture.
+3. Installer **CinéMaison**, puis l'ouvrir : on choisit le mot de passe à la première ouverture.
 
 Autre méthode : **Installer une application personnalisée > Importer** et coller `docker-compose.yml`.
 

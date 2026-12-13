@@ -7,7 +7,7 @@ import core
 import discover
 import ratings
 
-AGENT = {"User-Agent": "PlexNettoyeur (usage personnel)"}
+AGENT = {"User-Agent": "CineMaison (usage personnel)"}
 SKIP = re.compile(r"notes|référence|reference|voir aussi|see also|liens? externe|external link|bibliograph|annexe|"
                   r"articles connexes", re.I)
 SPOILER = re.compile(r"synopsis|résumé|intrigue|histoire|épisode|personnage|plot|premise|episode|character", re.I)

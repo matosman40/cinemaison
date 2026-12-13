@@ -52,7 +52,7 @@ def parse(raw):
 
 
 def read(url):
-    request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 PlexNettoyeur"})
+    request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 CineMaison"})
     try:
         with urllib.request.urlopen(request, timeout=20) as response:
             return parse(response.read(MAX_BYTES))

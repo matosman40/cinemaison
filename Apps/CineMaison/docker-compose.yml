@@ -1,0 +1,36 @@
+name: cinemaison
+services:
+  cinemaison:
+    container_name: cinemaison
+    image: ghcr.io/matosman40/plexnettoyeur:latest
+    restart: unless-stopped
+    ports:
+      - "8787:8787"
+    environment:
+      TZ: Europe/Paris
+    volumes:
+      # ancien nom du dossier, conservé pour garder les réglages
+      - /DATA/AppData/plexnettoyeur:/data
+      # détection automatique des clés Plex/Radarr/Sonarr (lecture seule, facultatif)
+      - /DATA/AppData:/apps:ro
+x-casaos:
+  architectures:
+    - amd64
+    - arm64
+  main: cinemaison
+  author: matosman40
+  developer: matosman40
+  category: Media
+  icon: https://raw.githubusercontent.com/matosman40/plexnettoyeur/main/app/web/icon.png
+  index: /
+  port_map: "8787"
+  scheme: http
+  title:
+    en_us: CinéMaison
+    fr_fr: CinéMaison
+  tagline:
+    en_us: Movies, shows, TV guide, family quiz and library cleanup
+    fr_fr: Films, séries, programme TV, quiz en famille et ménage de la médiathèque
+  description:
+    en_us: What to watch, what is coming, a family quiz and a Plex, Radarr and Sonarr cleanup that starts in simulation mode.
+    fr_fr: Quoi regarder, ce qui sort, un quiz en famille et le ménage de Plex, Radarr et Sonarr, qui démarre en mode simulation. Choisis le mot de passe à la première ouverture.

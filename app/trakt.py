@@ -24,7 +24,7 @@ def data():
 def call(url, body=None, token="", client=""):
     """(code HTTP, contenu). Une erreur HTTP n'est pas une exception : le code compte."""
     headers = {"Content-Type": "application/json", "Accept": "application/json",
-               "User-Agent": "PlexNettoyeur/1.0", "trakt-api-version": "2"}
+               "User-Agent": "CineMaison/1.0", "trakt-api-version": "2"}
     if client:
         headers["trakt-api-key"] = client
     if token:

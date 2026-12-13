@@ -924,7 +924,7 @@ def monthly_report(cfg):
     gone = [h for h in _load("history.json", [])
             if time.strftime("%Y-%m", time.localtime(h["time"])) == previous]
     waiting = last_scan()["items"]
-    return notify(cfg, "PlexNettoyeur : bilan du mois",
+    return notify(cfg, "CinéMaison : bilan du mois",
                   f"{plural(len(gone), 'suppression')}, {sum(h['size'] for h in gone) / 1e9:.1f} Go libérés.\n"
                   f"{plural(len(waiting), 'titre')} en attente, {sum(i['size'] for i in waiting) / 1e9:.1f} Go.")
 
@@ -1020,7 +1020,7 @@ def run(keys=None, scheduled=False):
         except Exception as e:
             log(f"Analyse interrompue, rien n'a été supprimé : {e}")
             if scheduled and _load("error.json", "") != str(e):   # une seule alerte par panne
-                notify(cfg, "PlexNettoyeur : analyse en echec", str(e))
+                notify(cfg, "CinéMaison : analyse en echec", str(e))
             _save("error.json", str(e))
             raise
         _save("error.json", "")
@@ -1032,7 +1032,7 @@ def run(keys=None, scheduled=False):
         if fresh:
             when = (f"Suppression automatique dans {cfg['grace_days']} j."
                     if cfg["live"] and cfg["auto"] else "Rien n'est supprimé sans toi.")
-            notify(cfg, f"PlexNettoyeur : {len(fresh)} nouveau(x)", names(fresh) + "\n" + when)
+            notify(cfg, f"CinéMaison : {len(fresh)} nouveau(x)", names(fresh) + "\n" + when)
         log(f"Analyse terminée : {len(items)} élément(s) candidat(s).")
         if keys is not None:
             targets = [i for i in items if i["key"] in keys]
@@ -1068,7 +1068,7 @@ def run(keys=None, scheduled=False):
         if done:
             freed = sum(i["size"] for i in done) / 1e9
             record(done)
-            notify(cfg, f"PlexNettoyeur : {plural(len(done), 'supprimé')}, {freed:.1f} Go", names(done))
+            notify(cfg, f"CinéMaison : {plural(len(done), 'supprimé')}, {freed:.1f} Go", names(done))
         data = last_scan()
         data["items"] = [i for i in data["items"] if i["key"] not in removed]
         _save("scan.json", data)

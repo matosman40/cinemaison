@@ -254,7 +254,7 @@ def ics():
         return value.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", " ")
 
     stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
-    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//PlexNettoyeur//FR", "CALSCALE:GREGORIAN"]
+    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//CineMaison//FR", "CALSCALE:GREGORIAN"]
     events = []
     for item in overview()["soon"]:
         if item["type"] == "tv":

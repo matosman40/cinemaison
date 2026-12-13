@@ -356,7 +356,7 @@ class Handler(BaseHTTPRequestHandler):
             elif url.path == "/api/downloads":
                 self.reply(200, household.downloads())
             elif url.path == "/api/backup":
-                name = 'attachment; filename="plexnettoyeur-sauvegarde.json"'
+                name = 'attachment; filename="cinemaison-sauvegarde.json"'
                 self.reply(200, json.dumps(household.backup(), ensure_ascii=False).encode(), "application/json",
                            [("Content-Disposition", name)])
             elif url.path == "/api/follows":
@@ -574,7 +574,7 @@ class Handler(BaseHTTPRequestHandler):
                     host = f"[{host}]"
                 self.reply(200, {"found": core.detect(host)})
             elif self.path == "/api/notify-test":
-                ok = core.notify(core.config(), "PlexNettoyeur", "Les notifications fonctionnent.")
+                ok = core.notify(core.config(), "CinéMaison", "Les notifications fonctionnent.")
                 self.reply(200, {"ok": ok})
             elif self.path == "/api/scan":
                 self.reply(200, {"started": background()})
@@ -683,5 +683,5 @@ if __name__ == "__main__":
         players = ThreadingHTTPServer(("0.0.0.0", tunnel.PLAY_PORT), PlayHandler)
         threading.Thread(target=players.serve_forever, daemon=True).start()
         print(f"Page des joueurs du quiz sur le port {tunnel.PLAY_PORT}", flush=True)
-    print(f"PlexNettoyeur sur le port {PORT}", flush=True)
+    print(f"CinéMaison sur le port {PORT}", flush=True)
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()

@@ -16,7 +16,7 @@ def allocine_id(kind, imdb_id):
     """Identifiant AlloCiné référencé par Wikidata, pour ouvrir la bonne page."""
     prop = "P1265" if kind == "movie" else "P1267"
     query = f'SELECT ?a WHERE {{ ?x wdt:P345 "{imdb_id}" ; wdt:{prop} ?a }} LIMIT 1'
-    data = core.request("GET", WIKIDATA_URL, {"User-Agent": "PlexNettoyeur (usage personnel)",
+    data = core.request("GET", WIKIDATA_URL, {"User-Agent": "CineMaison (usage personnel)",
                                               "Accept": "application/sparql-results+json"},
                         params={"query": query, "format": "json"})
     rows = data["results"]["bindings"]

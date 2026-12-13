@@ -167,7 +167,7 @@ def refresh(force=False):
     if not busy.acquire(blocking=False):
         return False
     try:
-        request = urllib.request.Request(url, headers={"User-Agent": "PlexNettoyeur (usage personnel)"})
+        request = urllib.request.Request(url, headers={"User-Agent": "CineMaison (usage personnel)"})
         with urllib.request.urlopen(request, timeout=120) as answer:
             data = answer.read(MAX_BYTES + 1)
         if len(data) > MAX_BYTES:

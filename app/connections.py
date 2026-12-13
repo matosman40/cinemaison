@@ -94,7 +94,7 @@ def ntfy(cfg, fresh):
         return None
     if not fresh:                    # pas de notification à chaque « tout tester »
         return "adresse enregistrée, à tester avec son bouton"
-    if not core.notify(cfg, "PlexNettoyeur", "Les notifications fonctionnent."):
+    if not core.notify(cfg, "CinéMaison", "Les notifications fonctionnent."):
         raise RuntimeError("Envoi impossible, vérifie l'adresse")
     return "notification envoyée"
 
