@@ -62,7 +62,8 @@ function join(message = "") {
   const form = el("form", {}, el("h1", {textContent: "🎬 Quiz"}), el("p", {className: "playNote", textContent: message}),
     number, name, el("p", {className: "playNote", textContent: "Enfant : moins de réponses proposées."}), profile,
     el("p", {className: "playNote", textContent: "Loin de l'écran : images, extraits et musiques arrivent sur ton téléphone."}), where, teams,
-    el("button", {className: "wide pri", textContent: "Rejoindre"}));
+    el("button", {className: "wide pri", textContent: "Rejoindre"}),
+    el("p", {className: "playNote"}, el("a", {className: "playStudio", href: "/studio", textContent: "Créer une partie (organisateur)"})));
   form.onsubmit = async e => {
     e.preventDefault();
     FX.unlock();
