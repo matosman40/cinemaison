@@ -57,7 +57,12 @@ def jdownloader(url):
     """API locale de JDownloader (à activer dans ses réglages avancés)."""
     fields = json.dumps({"bytesLoaded": True, "bytesTotal": True, "finished": True, "running": True,
                          "eta": True, "status": True, "maxResults": 50})
-    data = core.request("GET", f"{url.rstrip('/')}/downloadsV2/queryPackages?{urllib.parse.quote(fields)}") or {}
+    try:
+        data = core.request("GET", f"{url.rstrip('/')}/downloadsV2/queryPackages?{urllib.parse.quote(fields)}") or {}
+    except RuntimeError as e:
+        if "erreur HTTP 404" in str(e):
+            raise RuntimeError("cette adresse n'est pas l'API : utilise le port 3128, pas celui de la page web") from None
+        raise
     out = []
     for p in data.get("data", []):
         total = p.get("bytesTotal") or 0

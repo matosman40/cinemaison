@@ -274,7 +274,7 @@
       <button type="button" class="wide" data-test="omdb">Enregistrer et tester</button>
     </details>
     <details class="svc" data-svc="jdownloader"><summary><span>JDownloader</span><span class="svcState"></span></summary>
-      <p class="mut">Dans JDownloader, Réglages &gt; Paramètres avancés, active « RemoteAPI: Deprecated Api Enabled », puis ouvre le port 3128 du conteneur.</p>
+      <p class="mut">Dans JDownloader, Réglages &gt; Paramètres avancés, active « RemoteAPI: Deprecated Api Enabled » et décoche « Deprecated Api Localhost Only ». Publie le port 3128 du conteneur, redémarre JDownloader, puis saisis l'adresse avec :3128 (pas celle de sa page web). Cette API n'a pas de mot de passe : ne l'ouvre jamais sur Internet.</p>
       <label class="f">Adresse de JDownloader</label><input type="url" name="jd_url" placeholder="http://192.168.1.10:3128" aria-label="Adresse de JDownloader">
       <button type="button" class="wide" data-test="jdownloader">Enregistrer et tester</button>
     </details>
