@@ -488,7 +488,7 @@ dialog.quizMode{height:100dvh;max-height:100dvh;border-radius:0;padding-top:env(
 .quizClock{display:flex;align-items:center;gap:8px;margin-top:12px;height:8px;border-radius:99px}
 .quizClock[hidden]{display:none}
 .quizClock i{height:8px;border-radius:99px;background:var(--accent);transition:width 1s linear;margin-right:auto}
-.quizClock span{font-size:13px;font-weight:700;font-variant-numeric:tabular-nums}
+.quizClock span{flex:none;white-space:nowrap;font-size:13px;font-weight:700;font-variant-numeric:tabular-nums}
 .answers{display:grid;gap:8px;margin-top:14px}
 .answers.six{grid-template-columns:1fr 1fr}
 .answers.six .answer{gap:8px;padding:6px 8px;font-size:13px;overflow-wrap:anywhere}
@@ -510,3 +510,32 @@ dialog.quizMode{height:100dvh;max-height:100dvh;border-radius:0;padding-top:env(
 .quizRecap li{display:flex;gap:10px;align-items:baseline;padding:6px 0;border-bottom:1px solid var(--line)}
 .quizRecap small{margin-left:auto}
 .quizRecap .ok{color:var(--ok);font-weight:800}.quizRecap .ko{color:var(--bad);font-weight:800}
+/* quiz à plusieurs : écran principal */
+.hostJoin{display:flex;flex-wrap:wrap;gap:20px;align-items:center;justify-content:center;text-align:center;margin:12px 0}
+.hostQr{width:min(62vw,300px);height:auto;border-radius:16px;image-rendering:pixelated}
+.hostUrl{font-weight:700;font-size:18px;margin:4px 0}
+.hostCode{font-family:var(--display);font-size:56px;font-weight:750;letter-spacing:.12em;margin:0;color:var(--accent)}
+.quizPlayers.big{justify-content:center}.quizPlayers.big span{font-size:18px;padding:8px 16px}
+.answers .answer.shown{cursor:default}
+.answers .answer em{margin-left:auto;font-style:normal;font-weight:800}
+.answers .answer.off{opacity:.45}
+@media (min-width:900px){
+  dialog.quizMode.hosting{max-width:100%}
+  dialog.hosting #sheetBody{max-width:1100px;margin:0 auto}
+  dialog.hosting #sheetBody .quizPrompt{font-size:30px;text-align:center}
+  dialog.hosting .answers{grid-template-columns:1fr 1fr}
+  dialog.hosting .answers .answer{min-height:72px;font-size:22px}
+  dialog.hosting .quizClip,dialog.hosting .quizShot,dialog.hosting .quizPeople{width:100%;max-width:min(100%,58vh);margin-inline:auto}
+  dialog.hosting .quizFoot{position:static}
+  dialog.hosting #sheetBody .quizPrompt{margin:8px 0}
+  dialog.hosting .quizTools button{min-height:34px}
+  dialog.hosting .quizEmoji{font-size:96px}
+}
+/* quiz à plusieurs : téléphone d'un joueur */
+.play{max-width:520px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 24px)}
+.play input{width:100%;margin:6px 0;font-size:18px;text-align:center}
+.play h1,.play h2{text-align:center}.play h2{font-size:19px;margin:8px 0 12px}
+.playHead{display:flex;justify-content:space-between;padding:12px 16px;border-radius:14px;background:var(--surface);font-size:18px}
+.playNote{text-align:center;color:var(--mut)}
+.playClock{text-align:center;font-weight:800;color:var(--accent);min-height:1.4em;margin:8px 0 0}
+.answers .answer.picked{opacity:1;box-shadow:inset 0 0 0 3px var(--accent)}

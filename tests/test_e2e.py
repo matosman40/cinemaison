@@ -783,6 +783,35 @@ def main():
     finally:
         core.tmdb, music.apple = real_tmdb, real_apple
         core.save_config({"tmdb_key": old_tmdb_key})
+    # quiz à plusieurs : la réponse reste cachée tant qu'elle n'est pas révélée
+    import room
+    game = room.create({"mode": "tv", "each": 3, "level": "easy"})
+    code = game["code"]
+    for bad in ({"code": "0000", "name": "Zoé"}, {"code": code, "name": "  "}):
+        try:
+            room.join(bad)
+            raise AssertionError(bad)
+        except RuntimeError:
+            pass
+    zoe, leo = room.join({"code": code, "name": "Zoé"}), room.join({"code": code, "name": "Léo"})
+    assert room.advance({"code": code, "phase": "lobby", "n": 0})["phase"] == "question"
+    shown = room.screen(code)["question"]
+    seen = room.view(code, zoe["token"])
+    assert not {"answer", "title"} & (set(shown) | set(seen) | set(seen["question"])), (shown, seen)
+    good = room.rooms[code]["questions"][0]["answer"]
+    room.answer({**zoe, "code": code, "n": 0, "choice": good})
+    assert room.screen(code)["phase"] == "question"
+    room.answer({**leo, "code": code, "n": 0, "choice": (good + 1) % 3})
+    done = room.screen(code)
+    assert done["phase"] == "reveal" and done["players"][0]["name"] == "Zoé" and done["players"][0]["score"] > 100, done
+    assert done["players"][1]["score"] == 0 and sum(done["counts"]) == 2
+    assert room.advance({"code": code, "phase": "question", "n": 0})["phase"] == "reveal", "demande en retard"
+    for n in range(3):
+        phase = room.advance({"code": code, "phase": "reveal", "n": n})["phase"]
+        if phase == "question":
+            room.advance({"code": code, "phase": "question", "n": n + 1})
+    assert phase == "end" and room.view(code, leo["token"])["rank"] == 2
+    room.close(code)
     saved = household.backup()
     assert "auth.json" not in saved["files"] and "config.json" in saved["files"]
     saved["files"]["config.json"]["live"] = True
@@ -965,7 +994,8 @@ def main():
     with open(os.path.join(os.path.dirname(__file__), "..", "app", "server.py"), encoding="utf-8") as f:
         routes = sorted(set(re.findall(r'"(/api/[\w/.-]+)"', f.read())))
     assert len(routes) > 60, routes
-    public = {"/api/session", "/api/login", "/api/logout", "/api/setup"}
+    public = {"/api/session", "/api/login", "/api/logout", "/api/setup",
+              "/api/play/join", "/api/play/state", "/api/play/answer"}  # joueurs du quiz : code et jeton
     for path in routes:
         if path in public:
             continue

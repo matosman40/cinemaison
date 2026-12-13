@@ -29,6 +29,7 @@ import music
 import news
 import planning
 import quiz
+import room
 import purchases
 import ratings
 import shows
@@ -48,7 +49,8 @@ if ENV_PASSWORD == "change-moi":
 PORT = int(os.environ.get("PORT", "8787"))
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 PUBLIC = {"/icon.png": "image/png", "/manifest.json": "application/manifest+json",
-          "/app.css": "text/css", "/app.js": "text/javascript", "/font.woff2": "font/woff2"}
+          "/app.css": "text/css", "/app.js": "text/javascript", "/qr.js": "text/javascript",
+          "/play.js": "text/javascript", "/font.woff2": "font/woff2"}
 # aucune ressource externe en dehors des images
 CSP = ("default-src 'self'; img-src 'self' https: data:; object-src 'none'; "
        "base-uri 'none'; frame-src https://www.youtube-nocookie.com; "
@@ -263,6 +265,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.file(url.path[1:], PUBLIC[url.path])
             if url.path == "/":
                 return self.file("index.html", "text/html")
+            if url.path == "/jouer":                    # page des joueurs du quiz, sans mot de passe
+                return self.file("play.html", "text/html")
+            if url.path == "/api/play/state":
+                q = parse_qs(url.query)
+                return self.reply(200, room.view(q.get("code", [""])[0], q.get("token", [""])[0]))
             role = self.role()
             if url.path == "/api/session":
                 return self.reply(200, {"setup": not has_password(), "role": role})
@@ -388,6 +395,8 @@ class Handler(BaseHTTPRequestHandler):
             elif url.path == "/api/quiz":
                 self.reply(200, quiz.build(q.get("mode", "mix"), q.get("count", 10), q.get("family") == "1",
                                            q.get("level", "normal"), q.get("players", 1)))
+            elif url.path == "/api/room":
+                self.reply(200, room.screen(q.get("code", "")))
             elif url.path == "/api/show":
                 self.reply(200, shows.sheet(q.get("name", ""), q.get("version", "FR"), q.get("season", "0")))
             elif url.path == "/api/wiki":
@@ -458,6 +467,10 @@ class Handler(BaseHTTPRequestHandler):
                         return self.login(kid_session(me))
                     time.sleep(2)
                 return self.reply(401, {"error": "mot de passe incorrect"})
+            if self.path == "/api/play/join":
+                return self.reply(200, room.join(body))
+            if self.path == "/api/play/answer":
+                return self.reply(200, room.answer(body))
             if self.path == "/api/logout":
                 return self.reply(200, {"ok": True}, extra=[("Set-Cookie", f"{COOKIE}=; Path=/; Max-Age=0")])
             role = self.role()
@@ -474,6 +487,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, library.family_keep(body["id"], body.get("name", "")))
             if role != "admin":
                 return self.reply(403, {"error": "réservé à l'administrateur"})
+            if self.path == "/api/room":
+                return self.reply(200, room.create(body))
+            if self.path == "/api/room/next":
+                return self.reply(200, room.advance(body))
+            if self.path == "/api/room/close":
+                return self.reply(200, room.close(body.get("code")))
             if self.path not in ("/api/trakt/poll", "/api/scan"):
                 cache.clear()
             if self.path == "/api/config":
