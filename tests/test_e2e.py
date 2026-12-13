@@ -1290,6 +1290,15 @@ def main():
 
     assert status("/api/password", {"old": "secret", "new": "nouveau1"}, auth)[0] == 200
     assert status("/api/state", headers=auth)[0] == 401, "l'ancienne session doit expirer"
+    # CasaOS passe une commande à plusieurs mots en un seul argument : le tunnel redémarrait en boucle
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    with open(os.path.join(root, "docker-compose.cloudflare.yml"), encoding="utf-8") as handle:
+        compose = handle.read()
+    assert "\n    command: tunnel\n" in compose and "TUNNEL_URL: http://cinemaison:8788" in compose
+    # une commande de contrôle mal échappée serait passée au shell et toujours en échec
+    with open(os.path.join(root, "Dockerfile"), encoding="utf-8") as handle:
+        check = [line.strip()[4:] for line in handle if line.startswith("  CMD [")][0]
+    assert json.loads(check)[:2] == ["python", "-c"]
     print("Tous les tests passent.")
 
 

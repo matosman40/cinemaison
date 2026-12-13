@@ -26,7 +26,11 @@ services:
     container_name: cinemaison-tunnel
     image: cloudflare/cloudflared:latest
     restart: unless-stopped
-    command: tunnel --no-autoupdate --metrics 0.0.0.0:2000 --url http://cinemaison:8788
+    # un seul mot : CasaOS passe une commande à plusieurs mots en un seul argument
+    command: tunnel
+    environment:
+      TUNNEL_URL: http://cinemaison:8788             # ce que le tunnel rend public
+      TUNNEL_METRICS: 0.0.0.0:2000                   # là où CinéMaison lit l'adresse publique
     networks:
       - cinemaison
     depends_on:
