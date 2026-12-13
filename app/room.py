@@ -250,7 +250,8 @@ def create(body, studio=False):
     answers = str(body.get("answers") or ("write" if body.get("free") else "list"))
     questions = quiz.build(modes, body.get("each", 10), bool(body.get("family")),
                            str(body.get("level", "progressive")), final=bool(body.get("final")),
-                           free=answers != "list", decades=body.get("decades"))["questions"]
+                           free=answers != "list", decades=body.get("decades"),
+                           countries=body.get("countries"), worlds=body.get("worlds"))["questions"]
     public, problem = tunnel.status()
     public = relay.address(public) or public            # l'adresse fixe, si le relais est à jour
     digits = 6 if public else 4                          # sur Internet, un code plus long

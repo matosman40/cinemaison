@@ -11,7 +11,7 @@ const LEVEL_NAMES = {easy: "Facile", normal: "Normal", hard: "Difficile"};
 const SLOW = ["video", "puzzle", "order", "intrus"];
 const EMBED = "https://www.youtube-nocookie.com";
 const quiz = {mode: "mix", players: 1, each: 10, family: false, timer: false, level: "progressive", final: true,
-  multi: false, answers: "both", decades: [], survival: false, teams: false, buzzer: false, sound: !/iPhone|iPad|Android/.test(navigator.userAgent)};
+  multi: false, answers: "both", decades: [], countries: [], worlds: [], survival: false, teams: false, buzzer: false, sound: !/iPhone|iPad|Android/.test(navigator.userAgent)};
 try { Object.assign(quiz, JSON.parse(localStorage.getItem("pn_quiz_set")) || {}); } catch (e) { /* réglages par défaut */ }
 const saveSettings = () => { try { localStorage.setItem("pn_quiz_set", JSON.stringify(quiz)); } catch (e) { /* non mémorisé */ } };
 let quizTicket = 0, quizClock = 0, quizTube = null, host = null;
@@ -133,7 +133,9 @@ function quizSetup() {
   quizSheet(quizTitle("Quiz"), rankCard(),
     el("h4", {textContent: "Comment répondre ?"}), segmented("multi", [[false, "Sur cet écran"], [true, "Chacun son téléphone"]], paint),
     ...gameTiles(paint),
-    el("h4", {textContent: "Époques"}), eraChips(quiz.decades),
+    el("h4", {textContent: "Univers"}), filterChips(WORLDS, quiz.worlds, "🎲 Tout", 2),
+    el("h4", {textContent: "Pays d'origine"}), filterChips(COUNTRIES, quiz.countries, "🌍 Tous", 3),
+    el("h4", {textContent: "Époques"}), filterChips(ERAS, quiz.decades, "Toutes", 4),
     el("h4", {textContent: "Réponses"}), segmented("answers", [["both", "Au choix"], ["list", "Propositions"], ["write", "À écrire"]], paint),
     note,
     together, survival, fixed,
@@ -234,9 +236,9 @@ async function quizStart() {
   const players = quiz.survival ? 1 : quiz.players;
   let d;
   try {
-    d = await api("/api/quiz?" + new URLSearchParams(quiz.survival ? {mode: quiz.mode, count: 30, family: quiz.family ? 1 : 0, level: "progressive", players: 1, free: quiz.answers === "list" ? 0 : 1, decades: quiz.decades.join()}
+    d = await api("/api/quiz?" + new URLSearchParams(quiz.survival ? {mode: quiz.mode, count: 30, family: quiz.family ? 1 : 0, level: "progressive", players: 1, free: quiz.answers === "list" ? 0 : 1, decades: quiz.decades.join(), countries: quiz.countries.join(), worlds: quiz.worlds.join()}
       : {mode: quiz.mode, count: quiz.each * players, family: quiz.family ? 1 : 0, level: quiz.level, players, final: quiz.final ? 1 : 0,
-        free: quiz.answers === "list" ? 0 : 1, decades: quiz.decades.join()}));
+        free: quiz.answers === "list" ? 0 : 1, decades: quiz.decades.join(), countries: quiz.countries.join(), worlds: quiz.worlds.join()}));
   } catch (e) {
     if (ticket === quizTicket) failed(e.message);
     return;
@@ -434,7 +436,7 @@ async function hostStart() {
   let d;
   try {
     d = await api("/api/room", {mode: quiz.mode, each: quiz.each, family: quiz.family, level: quiz.level, timer: quiz.timer,
-      teams: quiz.teams, buzzer: quiz.buzzer, final: quiz.final, answers: quiz.answers, decades: quiz.decades});
+      teams: quiz.teams, buzzer: quiz.buzzer, final: quiz.final, answers: quiz.answers, decades: quiz.decades, countries: quiz.countries, worlds: quiz.worlds});
   } catch (e) {
     if (ticket === quizTicket) failed(e.message);
     return;

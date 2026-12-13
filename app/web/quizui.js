@@ -9,21 +9,25 @@ function quizCorrect(q, value) {
   return value === q.answer;
 }
 
-// les époques : aucune cochée veut dire toutes ; « chosen » est modifié sur place
+// les filtres : rien de coché veut dire tout ; « chosen » est modifié sur place
 const ERAS = [["old", "Avant 80"], ["1980", "Années 80"], ["1990", "Années 90"], ["2000", "2000"], ["2010", "2010"], ["2020", "2020"]];
-function eraChips(chosen) {
+const COUNTRIES = [["FR", "🇫🇷 France"], ["US", "🇺🇸 USA"], ["GB", "🇬🇧 R.-Uni"], ["JP", "🇯🇵 Japon"], ["KR", "🇰🇷 Corée"],
+  ["ES", "🇪🇸 Espagne"], ["IT", "🇮🇹 Italie"], ["ID", "🇮🇩 Indonésie"]];
+const WORLDS = [["cartoon", "✏️ Dessins animés"], ["manga", "🍥 Manga"], ["disney", "🏰 Disney"], ["pixar", "💡 Pixar"],
+  ["ghibli", "🌳 Miyazaki"], ["cult", "⭐ Films cultes"]];
+function filterChips(options, chosen, all, columns) {
   const row = document.createElement("div");
-  row.className = "eras";
+  row.className = "chips c" + columns;
   row.setAttribute("role", "group");
   const paint = () => [...row.children].forEach(b => b.setAttribute("aria-pressed", b.value ? chosen.includes(b.value) : !chosen.length));
-  row.append(...[["", "Toutes"], ...ERAS].map(([value, label]) => {
+  row.append(...[["", all], ...options].map(([value, label]) => {
     const b = Object.assign(document.createElement("button"), {type: "button", value, textContent: label});
     b.onclick = () => {
       const at = chosen.indexOf(value);
       if (!value) chosen.length = 0;
       else if (at < 0) chosen.push(value);
       else chosen.splice(at, 1);
-      if (chosen.length === ERAS.length) chosen.length = 0;
+      if (chosen.length === options.length) chosen.length = 0;
       paint();
     };
     return b;

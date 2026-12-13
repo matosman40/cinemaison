@@ -36,7 +36,10 @@ FILMS = [("🦁👑", "Le Roi lion", 1), ("❄️👸⛄", "La Reine des neiges"
          ("👨‍🚀🥔🔴", "Seul sur Mars", 1), ("🗡️🏟️🐅", "Gladiator", 0), ("🦍🏙️✈️", "King Kong", 0),
          ("🎤🐨🎭", "Tous en scène", 1), ("🐶⚫⚪", "Les 101 Dalmatiens", 1), ("👱‍♀️💗🚗", "Barbie", 1),
          ("🐝🎬🍯", "Bee Movie", 1), ("🐧💃❄️", "Happy Feet", 1), ("🦕🥚🐿️", "L'Âge de glace", 1),
-         ("🧊🗿🦌", "La Reine des neiges 2", 1), ("🕸️👦🌌", "Spider-Man : New Generation", 1),
+         ("🧊🗿🦌", "La Reine des neiges 2", 1),
+         ("🌳🐱🚌", "Mon voisin Totoro", 1), ("👧🐉♨️", "Le Voyage de Chihiro", 1), ("👸🐺🌲", "Princesse Mononoké", 1),
+         ("🏰🚶🔥", "Le Château ambulant", 1), ("🧹🐈‍⬛🥖", "Kiki la petite sorcière", 1), ("🐟👧🌊", "Ponyo sur la falaise", 1),
+         ("🐷✈️🕶️", "Porco Rosso", 1), ("🕸️👦🌌", "Spider-Man : New Generation", 1),
          ("🐒👑🌴", "La Planète des singes", 1), ("🎩🍫🏭", "Charlie et la Chocolaterie", 1),
          ("🧙‍♀️👠🌪️", "Le Magicien d'Oz", 1), ("🚂❄️🎅", "Le Pôle express", 1), ("🐜🏗️🍃", "1001 pattes", 1),
          ("🦊🐰🚓", "Zootopie", 1), ("🔨⚡🛡️", "Thor", 1), ("🤵🍸🔫", "Skyfall", 0),
@@ -49,7 +52,10 @@ SERIES = [("🧪👨‍🏫💰", "Breaking Bad", 0), ("🐉❄️👑", "Game o
           ("🟡👨‍👩‍👧‍👦🍩", "Les Simpson", 1), ("🧟🤠🚶", "The Walking Dead", 0), ("✈️🏝️❓", "Lost", 0),
           ("👨‍⚕️💊🦯", "Dr House", 0), ("🖤🖐️🏫", "Mercredi", 1), ("🧙🪙🐺", "The Witcher", 0),
           ("🕵️🎩💎", "Lupin", 1), ("👑🇬🇧📜", "The Crown", 1), ("🏴‍☠️👒🍖", "One Piece", 1),
-          ("🍥🦊🥷", "Naruto", 1), ("⚡🐭🔴", "Pokémon", 1)]
+          ("🍥🦊🥷", "Naruto", 1),
+          ("🐲🟠💥", "Dragon Ball", 1), ("⚽👦🥅", "Olive et Tom", 1), ("🔍👦👓", "Détective Conan", 1),
+          ("🧱👹🪽", "L'Attaque des Titans", 0), ("📓✍️💀", "Death Note", 0), ("🦸🏫💥", "My Hero Academia", 1),
+          ("👹🗡️🌸", "Demon Slayer", 0), ("⚡🐭🔴", "Pokémon", 1)]
 SHOWS = [("🏝️🔥🗿", "Koh-Lanta", 1), ("🎒🌏👍", "Pékin Express", 1), ("👨‍🍳🔪🏆", "Top Chef", 1),
          ("😱🍳🧯", "Cauchemar en cuisine", 1), ("🚜❤️🌾", "L'amour est dans le pré", 1),
          ("🎤🔴💺", "The Voice", 1), ("🏰🗝️🌊", "Fort Boyard", 1), ("🍰🧁🥇", "Le meilleur pâtissier", 1),
@@ -89,7 +95,7 @@ TUNES = [("Star Wars", 0, "williams", "star wars main title john williams", 1),
 # niveau : nombre de propositions, pages TMDB (films, séries) classées par nombre de votes
 LEVELS = {"easy": (3, (1, 2), (1, 2)), "normal": (4, (1, 6), (1, 3)), "hard": (6, (4, 15), (3, 8))}
 _level = contextvars.ContextVar("level", default="normal")
-_era = contextvars.ContextVar("era", default=())
+_filters = contextvars.ContextVar("filters", default=((), (), ()))       # époques, pays, univers
 _posters = {}
 
 
@@ -112,8 +118,8 @@ def poster(kind, title):
 def choices(answer, others):
     """Les propositions mélangées (3, 4 ou 6 selon le niveau), et la place de la bonne."""
     pool = [o for o in dict.fromkeys(others) if o != answer]
-    if _era.get():          # des leurres de la même époque, sinon l'année trahit la réponse
-        same = [o for o in pool if quiz_years.year_of(o) is None or quiz_years.fits(quiz_years.year_of(o), _era.get())]
+    if any(_filters.get()):          # des leurres du même genre, sinon le filtre trahit la réponse
+        same = [o for o in pool if quiz_years.year_of(o) is None or quiz_years.matches(o, *_filters.get())]
         if len(same) >= LEVELS[_level.get()][0] - 1:
             pool = same
     wrong = random.sample(pool, min(LEVELS[_level.get()][0] - 1, len(pool)))
@@ -143,32 +149,75 @@ def music_question(entry):
     return None
 
 
-def famous(family, level="normal", eras=()):
-    """Les films et séries les plus notés sur TMDB, donc les plus connus, sur les époques voulues."""
+# univers chez TMDB : critères des films, puis des séries (None : sans objet)
+UNIVERSES = {
+    "cartoon": ({"with_genres": "16"}, {"with_genres": "16"}),
+    "manga": ({"with_genres": "16", "with_origin_country": "JP"}, {"with_genres": "16", "with_origin_country": "JP"}),
+    "disney": ({"with_companies": "2|6125"}, None),          # Walt Disney Pictures et ses studios d'animation
+    "pixar": ({"with_companies": "3"}, None),
+    "ghibli": ({"with_companies": "10342"}, None),
+    "cult": ({"vote_average.gte": 7.4, "vote_count.gte": 3000, "primary_release_date.lte": "2012-12-31"}, None),
+}
+
+
+def _criteria(kind, family, era, countries, world):
+    """Les critères d'une recherche ; None si les filtres se contredisent."""
+    extra = {"with_genres": "16|10751"} if family else {}
+    if countries:
+        extra["with_origin_country"] = "|".join(countries)
+    date = "primary_release_date" if kind == "movie" else "first_air_date"
+    if era:
+        low, high = quiz_years.ERAS[era]
+        extra.update({date + ".gte": f"{low}-01-01", date + ".lte": f"{high}-12-31"})
+    if not world:
+        return extra
+    wanted = UNIVERSES[world][0 if kind == "movie" else 1]
+    if wanted is None:
+        return None
+    if countries and wanted.get("with_origin_country", countries[0]) not in countries:
+        return None
+    last = wanted.get(date + ".lte")
+    if last and extra.get(date + ".gte", "") > last:         # aucun film culte si récent
+        return None
+    if last:
+        last = min(last, extra.get(date + ".lte", last))
+    return {**extra, **wanted, **({date + ".lte": last} if last else {})}
+
+
+def famous(family, level="normal", eras=(), countries=(), worlds=()):
+    """Les films et séries les plus notés sur TMDB, donc les plus connus, selon les filtres."""
     cfg = core.config()
-    out = {"movie": [], "tv": []}
+    searches = []
     for kind, (first, last) in zip(("movie", "tv"), LEVELS[level][1:]):
-        date = "primary_release_date" if kind == "movie" else "first_air_date"
-
-        def ask(era, page):
-            extra = {"with_genres": "16|10751"} if family else {}
-            if era:
-                low, high = quiz_years.ERAS[era]
-                extra.update({date + ".gte": f"{low}-01-01", date + ".lte": f"{high}-12-31"})
-            return core.tmdb(cfg, f"/discover/{kind}", language="fr-FR", sort_by="vote_count.desc",
-                             include_adult="false", page=page, **extra).get("results", [])
-
-        found = []
         for era in eras or [None]:
-            # deux pages en tout pour une ou zéro époque, sinon une page par époque
-            for page in random.sample(range(first, last + 1), 2 if len(eras) < 2 else 1):
-                found += ask(era, page) or ask(era, 1)          # peu de titres anciens : retour aux premiers
-        out[kind] = [{"id": x["id"], "kind": kind, "title": x.get("title") or x.get("name", ""),
-                      "summary": x.get("overview", ""), "backdrop": x.get("backdrop_path"),
-                      "original": x.get("original_title") or x.get("original_name") or "",
-                      "date": x.get("release_date") or x.get("first_air_date") or "",
-                      "poster": x.get("poster_path")} for x in {x["id"]: x for x in found}.values()]
-    return out
+            for world in worlds or [None]:
+                extra = _criteria(kind, family, era, countries, world)
+                if extra is None:
+                    continue
+                if world:                                     # petit catalogue : les premières pages
+                    pages = [random.randint(1, {"easy": 1, "normal": 2, "hard": 3}[level])]
+                else:
+                    pages = random.sample(range(first, last + 1), 2 if len(eras) < 2 else 1)
+                searches += [(kind, extra, page) for page in pages]
+
+    def ask(search):
+        kind, extra, page = search
+        def get(number):
+            return core.tmdb(cfg, f"/discover/{kind}", language="fr-FR", sort_by="vote_count.desc",
+                             include_adult="false", page=number, **extra).get("results", [])
+        found = get(page)
+        return kind, found or (get(1) if page > 1 else [])          # peu de titres : retour aux premiers
+
+    out = {"movie": {}, "tv": {}}
+    with ThreadPoolExecutor(6) as pool:
+        for kind, found in pool.map(ask, searches):
+            for x in found:
+                out[kind][x["id"]] = {
+                    "id": x["id"], "kind": kind, "title": x.get("title") or x.get("name", ""),
+                    "summary": x.get("overview", ""), "backdrop": x.get("backdrop_path"),
+                    "original": x.get("original_title") or x.get("original_name") or "",
+                    "date": x.get("release_date") or x.get("first_air_date") or "", "poster": x.get("poster_path")}
+    return {kind: list(found.values()) for kind, found in out.items()}
 
 
 def reveal(x):
@@ -282,13 +331,13 @@ def write_in(questions):
         q.update(free=True, accept=list(dict.fromkeys(a for a in accept if a)), hint=quiz_match.shape(title))
 
 
-def build(mode="mix", count=10, family=False, level="normal", players=1, final=False, free=False, decades=()):
+def build(mode="mix", count=10, family=False, level="normal", players=1, final=False, free=False, decades=(), countries=(), worlds=()):
     """La partie : un niveau fixe, ou « progressive » (de facile à difficile, tour après tour)."""
     count = max(3, min(int(count), 60))
     players = max(1, min(int(players), 6))
-    eras = quiz_years.parse(decades)
+    filters = (quiz_years.parse(decades), quiz_years.parse_countries(countries), quiz_years.parse_worlds(worlds))
     if level != "progressive":
-        out = draw(mode, count, family, level, set(), eras)
+        out = draw(mode, count, family, level, set(), filters)
         remember(out)
         if free:
             write_in(out)
@@ -301,7 +350,7 @@ def build(mode="mix", count=10, family=False, level="normal", players=1, final=F
     for step, name in enumerate(LEVELS):
         if step in steps:
             try:
-                out += draw(mode, steps.count(step) * players, family, name, seen, eras)
+                out += draw(mode, steps.count(step) * players, family, name, seen, filters)
             except RuntimeError:
                 if not out and step == steps[-1]:
                     raise
@@ -313,14 +362,15 @@ def build(mode="mix", count=10, family=False, level="normal", players=1, final=F
     return {"questions": out}
 
 
-def draw(mode, count, family, level, seen, eras=()):
+def draw(mode, count, family, level, seen, filters=((), (), ())):
     """Des questions prêtes à jouer, les jamais vues d'abord ; celles qui échouent sont remplacées."""
     modes = [m for m in (mode.split(",") if isinstance(mode, str) else mode) if m]     # un jeu, ou plusieurs mélangés
     if not modes or any(m not in MODES for m in modes):
         raise RuntimeError("Jeu inconnu.")
     level = level if level in LEVELS else "normal"
     _level.set(level)
-    _era.set(eras)
+    _filters.set(filters)
+    eras, countries, worlds = filters
     cfg = core.config()
     keep = lambda rows: [r for r in rows if r[-1] or not family]
     if "mix" in modes:
@@ -333,7 +383,7 @@ def draw(mode, count, family, level, seen, eras=()):
             kinds = [k for k in kinds if k not in NEEDS_TMDB]
     if not kinds:
         raise RuntimeError("Ce jeu a besoin de la clé TMDB (Réglages > Connexions et clés).")
-    pools = famous(family, level, eras) if set(NEEDS_TMDB) & set(kinds) else {"movie": [], "tv": []}
+    pools = famous(family, level, *filters) if set(NEEDS_TMDB) & set(kinds) else {"movie": [], "tv": []}
     every = pools["movie"] + pools["tv"]
     dated = [x for x in every if x["date"][:4].isdigit()]
     stock = {}                  # par jeu : des (identifiant, préparation de la question)
@@ -352,11 +402,11 @@ def draw(mode, count, family, level, seen, eras=()):
     stock["year"] = [(f"year:{x['kind']}:{x['id']}", lambda x=x: quiz_more.year_question(x, level, reveal)) for x in dated]
     films = [x for x in pools["movie"] if x["date"][:4].isdigit()]
     stock["order"] = [("order:" + str(x["id"]), lambda: quiz_more.order_question(films)) for x in films]
-    stock["plex"] = quiz_more.plex_jobs(family, choices, masked, eras) if "plex" in kinds else []
-    if eras:            # les listes écrites à la main ; TMDB et Plex sont déjà filtrés
+    stock["plex"] = quiz_more.plex_jobs(family, choices, masked, filters) if "plex" in kinds else []
+    if any(filters):            # les listes écrites à la main ; TMDB et Plex sont déjà filtrés
         for name in ("rebus", "tv", "music", "brain", "songs", "games"):
-            stock[name] = [j for j in stock[name] if quiz_years.fits(
-                quiz_years.year_of(j[0].split(":", 2 if name == "games" else 1)[-1]) or 0, eras)]
+            stock[name] = [] if worlds and name in ("songs", "games") else [j for j in stock[name] if quiz_years.matches(
+                j[0].split(":", 2 if name == "games" else 1)[-1], *filters)]
     history, hidden = core._load("quiz_seen.json", {}), set(core._load("quiz_hidden.json", []))
     for name, jobs in stock.items():
         random.shuffle(jobs)
@@ -379,8 +429,8 @@ def draw(mode, count, family, level, seen, eras=()):
         for q in out:
             if q["type"] in ("rebus", "music") and q["kind"] in ("movie", "tv"):
                 q.update(safely(lambda q=q: poster(q["kind"], q["title"])) or {})
-    if not out and eras:
-        raise RuntimeError("Rien pour ces années avec ces thèmes : ajoute une époque ou un thème.")
+    if not out and any(filters):
+        raise RuntimeError("Rien avec ces filtres : élargis les époques, les pays, l'univers ou les thèmes.")
     if not out:
         raise RuntimeError("Il faut au moins six titres dans Plex, et Plex réglé dans les connexions." if modes == ["plex"]
                            else "Aucune question disponible pour le moment (Apple ou TMDB ne répond pas).")

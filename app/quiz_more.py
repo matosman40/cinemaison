@@ -155,7 +155,30 @@ def plex_image(path):
     return "/api/image?" + urllib.parse.urlencode({"w": 780, "h": 440, "p": path})
 
 
-def plex_jobs(family, choices, masked, eras=()):
+# noms des pays tels que Plex les écrit
+PLEX_COUNTRIES = {"FR": ("france",), "US": ("united states of america", "united states", "usa"), "GB": ("united kingdom",),
+                  "JP": ("japan",), "KR": ("south korea", "korea"), "ES": ("spain",), "IT": ("italy",), "ID": ("indonesia",)}
+
+
+def plex_fits(item, eras=(), countries=(), worlds=()):
+    year = int(item.get("year") or 0)
+    if eras and not quiz_years.fits(year, eras):
+        return False
+    tags = lambda key: {str(x.get("tag", "")).lower() for x in item.get(key, [])}
+    places = tags("Country")
+    if countries and not places & {name for c in countries for name in PLEX_COUNTRIES[c]}:
+        return False
+    if not worlds:
+        return True
+    studio, drawn = str(item.get("studio", "")).lower(), bool(tags("Genre") & {"animation", "anime"})
+    score = float(item.get("audienceRating") or item.get("rating") or 0)
+    checks = {"cartoon": drawn, "manga": drawn and "japan" in places or "anime" in tags("Genre"),
+              "disney": "disney" in studio, "pixar": "pixar" in studio, "ghibli": "ghibli" in studio,
+              "cult": item.get("type") == "movie" and 0 < year <= 2012 and score >= 7.5}
+    return any(checks[w] for w in worlds)
+
+
+def plex_jobs(family, choices, masked, filters=((), (), ())):
     """Des questions sur la médiathèque de la maison : images et résumés."""
     try:
         items = plex_items()
@@ -164,8 +187,8 @@ def plex_jobs(family, choices, masked, eras=()):
     if family:
         soft = {"animation", "family", "familial", "enfants"}
         items = [m for m in items if soft & {g.get("tag", "").lower() for g in m.get("Genre", [])}]
-    if eras:
-        items = [m for m in items if quiz_years.fits(int(m.get("year") or 0), eras)]
+    if any(filters):
+        items = [m for m in items if plex_fits(m, *filters)]
     titles = list(dict.fromkeys(m["title"] for m in items if m.get("title")))
     if len(titles) < 6:
         return []

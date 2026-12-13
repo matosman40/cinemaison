@@ -290,7 +290,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/studio/room":
             out = room.create(body, studio=True)
             core._save("studio.json", {k: body[k] for k in ("modes", "each", "level", "seconds", "reveal", "family",
-                                                             "answers", "decades", "teams", "buzzer", "final") if k in body})
+                                                             "answers", "decades", "countries", "worlds", "teams", "buzzer", "final") if k in body})
             return self.reply(200, room.studio_view(out))
         actions = {"/api/studio/next": room.advance, "/api/studio/pause": room.pause,
                    "/api/studio/accept": room.accept, "/api/studio/kick": room.kick}
@@ -500,7 +500,8 @@ class Handler(BaseHTTPRequestHandler):
             elif url.path == "/api/quiz":
                 self.reply(200, quiz.build(q.get("mode", "mix"), q.get("count", 10), q.get("family") == "1",
                                            q.get("level", "normal"), q.get("players", 1),
-                                           q.get("final") == "1", q.get("free") == "1", q.get("decades", "")))
+                                           q.get("final") == "1", q.get("free") == "1", q.get("decades", ""),
+                                           q.get("countries", ""), q.get("worlds", "")))
             elif url.path == "/api/room":
                 self.reply(200, room.screen(q.get("code", "")))
             elif url.path == "/api/show":

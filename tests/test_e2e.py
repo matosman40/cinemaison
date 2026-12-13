@@ -836,6 +836,30 @@ def main():
         core.tmdb = plain
         assert {p.get("primary_release_date.gte") or p.get("first_air_date.gte") for p in asked} == {"1990-01-01"}, asked
         assert {p.get("primary_release_date.lte") or p.get("first_air_date.lte") for p in asked} == {"1999-12-31"}, asked
+        # pays et univers : listes à la main d'un côté, critères TMDB de l'autre
+        for worlds in ("pixar", "disney", "ghibli", "manga", "cult", "cartoon"):
+            got = quiz.build("rebus", 5, worlds=worlds)["questions"]
+            assert len(got) == 5 and all(quiz_years.matches(c, worlds=[worlds]) for x in got for c in x["choices"]), (worlds, got)
+        got = quiz.build("rebus", 8, countries=["JP"])["questions"]
+        assert all(quiz_years.matches(x["title"], countries=["JP"]) for x in got) and len(got) == 8, got
+        try:
+            quiz.build("songs,games", 5, worlds=["pixar"])
+            raise AssertionError("aucune chanson chez Pixar")
+        except RuntimeError as e:
+            assert "filtres" in str(e), e
+        asked, plain = [], core.tmdb
+        core.tmdb = lambda cfg, path, **p: (asked.append((path.rsplit("/", 1)[1], p)) if "discover" in path else None) or plain(cfg, path, **p)
+        quiz.build("story", 4, worlds=["pixar"], countries=["US", "FR"])
+        assert asked and {(k, p["with_companies"], p["with_origin_country"]) for k, p in asked} == {("movie", "3", "US|FR")}, asked
+        asked.clear()
+        try:
+            quiz.build("story", 4, worlds=["manga"], countries=["FR"])
+        except RuntimeError:
+            pass
+        assert not asked, "un manga ne vient pas de France"
+        core.tmdb = plain
+        assert quiz_more.plex_fits({"year": 2001, "studio": "Studio Ghibli", "Country": [{"tag": "Japan"}]}, countries=["JP"], worlds=["ghibli"])
+        assert not quiz_more.plex_fits({"year": 2001, "Country": [{"tag": "France"}]}, countries=["JP"])
         assert quiz_years.parse("tout,1980,1980") == ["1980"] and not quiz_years.parse(list(quiz_years.ERAS))
         core._save("quiz_seen.json", {})
         got = quiz.build("mix", 12, final=True, players=2)["questions"]
