@@ -215,7 +215,9 @@ function calRow(e) {
     el("span", {className: "info"}, el("b", {textContent: e.title}),
       e.detail ? el("span", {textContent: e.detail}) : "",
       e.where?.length ? el("span", {textContent: (e.airing ? "" : "Sur ") + e.where.join(", ")}) : ""));
-  b.onclick = () => e.airing ? tvSheet(e.airing) : openWhere({type: e.type, id: e.id, title: e.title, poster: e.poster, date: "", year: "", summary: "", imdb: null});
+  const followed = !e.airing && e.kind === "show" && calData.shows?.[e.id];
+  b.onclick = () => followed ? openShow(followed.name, followed.code) : e.show ? openShow(e.show.name, e.show.code)
+    : e.airing ? tvSheet(e.airing) : openWhere({type: e.type, id: e.id, title: e.title, poster: e.poster, date: "", year: "", summary: "", imdb: null});
   return b;
 }
 function drawCalendar() {
@@ -271,15 +273,72 @@ const shiftMonth = n => { const [y, m] = calMonth.split("-").map(Number); calMon
 $("#calPrev").onclick = () => shiftMonth(-1);
 $("#calNext").onclick = () => shiftMonth(1);
 document.querySelectorAll("#calKind button").forEach(b => b.onclick = () => { calKind = b.dataset.v; segment($("#calKind"), calKind); calDay = ""; drawCalendar(); });
+// fiche d'une émission : version, replay, épisodes diffusés
+let showTicket = 0;
+async function openShow(name, code = "FR", season = 0) {
+  const ticket = ++showTicket;
+  const head = () => el("h2", {className: "showHead", textContent: name});
+  sheet(head(), el("p", {className: "mut", textContent: "Recherche des épisodes…"}));
+  let d, f;
+  try {
+    [d, f] = await Promise.all([api("/api/show?" + new URLSearchParams({name, version: code, season})), api("/api/follows")]);
+  } catch (e) { if (ticket === showTicket) sheet(head(), el("p", {textContent: e.message})); return; }
+  if (ticket !== showTicket || !$("#sheet").open) return;
+  const mine = f.items.find(x => x.show && x.words[0].toLowerCase() === name.toLowerCase() && (x.version || "FR") === d.code);
+  const link = (text, href) => el("a", {className: "wideLink", textContent: text, href, target: "_blank", rel: "noopener noreferrer"});
+  // « M6 Plus » et « M6+ » sont la même plateforme
+  const same = n => n.toLowerCase().replace(/\s*plus$/, "+").replace(/\s/g, "");
+  const where = [...(d.replay ? [d.replay.name] : []), ...d.platforms]
+    .filter((n, i, all) => all.findIndex(m => same(m) === same(n)) === i);
+  const onSite = d.platforms.length ? "saison sur " + d.platforms.join(", ") : d.replay ? "à chercher sur " + d.replay.name : "";
+  const picker = d.versions.length > 1 ? el("div", {className: "pills"}, ...d.versions.map(v => {
+    const b = button(v.label, "", () => openShow(name, v.code));
+    b.setAttribute("aria-pressed", v.code === d.code);
+    return b;
+  })) : "";
+  const episode = e => el("div", {className: "episode"},
+    e.still ? picture(e.still, "still") : "",
+    el("div", {className: "info"}, el("b", {textContent: `${e.number}. ${e.name}`}),
+      el("span", {className: "mut small", textContent: [longDay(e.date), e.date <= calData?.today ? onSite : ""].filter(Boolean).join(", ")}),
+      e.summary ? el("p", {textContent: e.summary}) : ""));
+  sheet(head(),
+    picker,
+    button(mine ? "Retirer du calendrier" : "Ajouter au calendrier", mine ? "wide" : "wide pri", guard(async () => {
+      const next = await api("/api/follows", mine ? {remove: mine.id} : {word: name, show: true, version: d.code});
+      loadShowPresets(next); loadCalendar(); toast(mine ? "Retirée du calendrier" : "Ajoutée au calendrier");
+      openShow(name, d.code, d.season);
+    })),
+    section("Revoir",
+      where.length ? el("p", {textContent: where.join(", ")}) : el("p", {className: "mut", textContent: "Aucune plateforme connue pour cette version."}),
+      d.replay ? link("Ouvrir " + d.replay.name, d.replay.url) : "",
+      link("Chercher le replay sur le web", d.search)),
+    d.broadcasts.length ? section("À la télé", ...d.broadcasts.map(p => {
+      const b = el("button", {type: "button", className: "calRow show"},
+        el("span", {className: "when", textContent: hour(p.start)}),
+        el("span", {className: "info"}, el("b", {textContent: weekday(p.start)}),
+          el("span", {textContent: [p.channel, p.ep, p.sub, p.replay ? "rediffusion" : ""].filter(Boolean).join(", ")})));
+      b.onclick = () => tvSheet(p);
+      return b;
+    })) : "",
+    youtubeBlock(d.title, "tv"),
+    d.coming.length ? section("Bientôt", ...d.coming.slice(0, 6).map(episode)) : "",
+    d.episodes.length || d.seasons.length ? section("Épisodes diffusés",
+      d.seasons.length > 1 ? el("div", {className: "pills"}, ...[...d.seasons].reverse().map(n => {
+        const b = button("Saison " + n, "", () => openShow(name, d.code, n));
+        b.setAttribute("aria-pressed", n === d.season);
+        return b;
+      })) : "",
+      ...(d.episodes.length ? d.episodes.map(episode) : [el("p", {className: "mut", textContent: "Pas d'épisode daté pour cette saison."})]),
+      el("p", {className: "mut small", textContent: d.platforms.length ? "La plateforme est connue pour la saison : un épisode précis peut ne plus être en ligne."
+        : "Aucune base ne dit quels épisodes sont encore en ligne : vérifiez sur la plateforme de replay."}))
+      : el("p", {className: "mut", textContent: d.error || "Liste d'épisodes non disponible pour cette version (clé TMDB nécessaire)."}));
+}
 async function loadShowPresets(known) {
   let d = known;
   try { d = d || await api("/api/follows"); } catch { return; }
   const mine = d.items.filter(f => f.show);
   $("#showPresets").replaceChildren(
-    ...mine.map(f => button(f.label + "  ✕", "", guard(async () => {
-      if (!confirm(`Retirer « ${f.label} » du calendrier ?`)) return;
-      loadShowPresets(await api("/api/follows", {remove: f.id})); loadCalendar();
-    }))),
+    ...mine.map(f => button(f.label, "", () => openShow(f.words[0], f.version || "FR"))),
     ...d.presets.filter(p => p.show).map(p => button("+ " + p.label, "", guard(async () => {
       loadShowPresets(await api("/api/follows", {preset: p.key})); toast(p.label + " ajouté au calendrier"); loadCalendar();
     }))));
@@ -341,14 +400,14 @@ async function loadWiki(box, r, title, ticket) {
 }
 /* vidéos autour du titre : avec une clé elles s'affichent quand on arrive sur la rubrique (quota : 100 recherches
    par jour), sans clé chaque sujet ouvre directement YouTube */
-const TUBE = [["theory", "Théories", "théorie"], ["analysis", "Analyses", "analyse explication"],
+const TUBE = [["clip", "Extraits", "extrait scène VF"], ["theory", "Théories", "théorie"], ["analysis", "Analyses", "analyse explication"],
   ["lore", "Lore expliqué", "lore univers expliqué"], ["news", "Actus", "actu"]];
 const tubeSearch = query => "https://www.youtube.com/results?search_query=" + encodeURIComponent(query);
 function youtubeBlock(title, type) {
   const link = (text, query, cls) => el("a", {className: cls, textContent: text, target: "_blank", rel: "noopener noreferrer", href: tubeSearch(query)});
   const what = type === "tv" ? "série" : "film";
   if (!S.config.youtube_key)
-    return section("Théories et analyses", el("div", {className: "tags links"}, ...TUBE.map(([, label, words]) =>
+    return section("Extraits et analyses", el("div", {className: "tags links"}, ...TUBE.map(([, label, words]) =>
       link(label, `"${title}" ${what} ${words}`, ""))),
       el("p", {className: "mut small", textContent: "Ces boutons ouvrent YouTube. Pour voir les vidéos ici, ajoute une clé YouTube gratuite dans les réglages."}));
   const list = el("div"), stage = el("div"), pills = el("div", {className: "pills"});
@@ -375,9 +434,9 @@ function youtubeBlock(title, type) {
     b.dataset.v = v; b.setAttribute("aria-pressed", false);
     return b;
   }));
-  const block = section("Théories et analyses", pills, stage, list);
+  const block = section("Extraits et analyses", pills, stage, list);
   const seen = new IntersectionObserver(found => {
-    if (found.some(x => x.isIntersecting)) { seen.disconnect(); if (!asked) pick("theory"); }
+    if (found.some(x => x.isIntersecting)) { seen.disconnect(); if (!asked) pick("clip"); }
   });
   seen.observe(block);
   return block;
@@ -469,7 +528,7 @@ async function openWhere(r) {
     stage,
     el("div", {className: "duo acts"},
       wishButton({...r, ...(f ? {title: f.title, year: f.year, poster: f.poster} : {})}, !!f?.wished),
-      button("Théories en vidéo", "wide", () => tube.scrollIntoView({block: "start", behavior: "smooth"}))),
+      button("Extraits en vidéo", "wide", () => tube.scrollIntoView({block: "start", behavior: "smooth"}))),
     el("p", {className: "server" + (d.server ? " yes" : ""), textContent: d.server === null ? "Serveur impossible à vérifier" : d.server ? "Déjà sur ton serveur" : "Pas trouvé sur ton serveur"}),
     f?.tagline ? el("p", {className: "tagline", textContent: f.tagline}) : "",
     el("p", {textContent: f?.summary || r.summary || "Pas de résumé disponible."}),
@@ -1612,6 +1671,7 @@ async function tvSheet(p) {
     meta ? button("Voir la fiche complète", "wide pri play", () => openWhere(meta), "play") : "",
     Object.assign(appLink(app, "open"), {textContent: "Ouvrir " + APPS[app][0]}),
     others,
+    button("Versions, replays et épisodes", "wide", () => openShow(p.title.split(":")[0].replace(/\s+(US|UK)$/i, "").trim())),
     button("Ajouter cette émission au calendrier", "wide", guard(async () => {
       await api("/api/follows", {word: p.title.split(":")[0].trim(), show: true});
       closeSheet(); toast("Ajoutée au calendrier"); loadFollows(); loadCalendar();

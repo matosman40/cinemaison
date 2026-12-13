@@ -7,6 +7,7 @@ import time
 import categories
 import core
 import discover
+import shows
 import tv
 import upcoming
 
@@ -44,6 +45,8 @@ def matches(follow, program, replays=False):
     title, sub, cats, replay = program[3], program[4], program[6], program[7]
     head, kinds = tv.plain(f"{title} {sub}"), tv.plain(" ".join(cats))
     sport = follow.get("sport")
+    if follow.get("show") and follow.get("version", "FR") not in shows.guide_versions(follow["words"][0], program):
+        return False
     if replay and not replays or (sport or follow.get("nation")) and "magazine" in kinds:
         return False
     if sport and not re.search(tv.THEMES[sport], f"{head} {kinds}"):
@@ -79,20 +82,14 @@ def listing():
                                         if k not in used and v["label"] not in {f["label"] for f in items}]}
 
 
-def tmdb_show(name):
-    """La série TMDB qui porte exactement ce nom : ses dates vont plus loin que le guide TV."""
-    cfg = core.config()
-    if not cfg["tmdb_key"]:
+def tmdb_show(name, version):
+    """La série TMDB de cette version : ses dates vont plus loin que le guide TV."""
+    if not core.config()["tmdb_key"]:
         return 0
     try:
-        found = core.tmdb(cfg, "/search/tv", query=name, language="fr-FR").get("results", [])
+        return next((v["id"] for v in shows.versions(name) if v["code"] == version), 0)
     except RuntimeError:
         return 0
-    wanted = tv.plain(name)
-    found = [x for x in found if isinstance(x, dict) and x.get("id")]
-    same = [x for x in found if wanted in (tv.plain(x.get("name", "")), tv.plain(x.get("original_name", "")))]
-    same.sort(key=lambda x: ("FR" not in x.get("origin_country", []), -x.get("popularity", 0)))
-    return same[0]["id"] if same else 0
 
 
 def credits(cfg, person):
@@ -112,7 +109,8 @@ def add(body):
     known = sorted(credits(core.config(), int(body["person"]))) if body.get("person") else []
     show = PRESETS.get(body.get("preset"), {}).get("show") or body.get("show") and not body.get("person")
     name = PRESETS.get(body.get("preset"), {}).get("label") or " ".join(str(body.get("word", "")).split())[:60]
-    series = tmdb_show(name) if show and len(name) > 1 else 0
+    version = body.get("version") if body.get("version") in shows.COUNTRIES else "FR"
+    series = tmdb_show(name, version) if show and len(name) > 1 else 0
     with core.file_lock:
         data = store()
         if len(data["items"]) >= 40:
@@ -130,6 +128,8 @@ def add(body):
             if len(tv.plain(word)) < 2:
                 raise RuntimeError("Écris au moins deux lettres.")
             item = {"kind": "tv", "label": word, "words": [word], "sport": "" if show else sport, "show": bool(show)}
+        if show:
+            item["version"], item["label"] = version, shows.label(item["words"][0], version)
         if series:
             item["tmdb"] = series
         if any(f["label"] == item["label"] and f.get("sport") == item.get("sport") for f in data["items"]):

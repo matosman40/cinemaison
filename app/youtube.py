@@ -6,7 +6,7 @@ import time
 import core
 import tv
 
-TOPICS = {"theory": "théorie", "analysis": "analyse explication", "lore": "lore univers expliqué", "news": "actu"}
+TOPICS = {"clip": "extrait scène VF", "theory": "théorie", "analysis": "analyse explication", "lore": "lore univers expliqué", "news": "actu"}
 API = "https://www.googleapis.com/youtube/v3/search"
 _cache = {}                     # une journée : le quota gratuit est d'environ 100 recherches par jour
 

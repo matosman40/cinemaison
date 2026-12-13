@@ -943,6 +943,17 @@ def main():
     assert [v["key"] for v in got["items"]] == ["b2"] and got["items"][0]["name"] == "Dune : la théorie d'Arrakis", got
     assert youtube.videos("theory", "Dune", "movie") == got and len(asked) == 1      # gardé une journée
     core.request = real
+    import shows
+    cec = follows.PRESETS["cauchemar"]
+    us = {**cec, "version": "US"}
+    french = prog("Cauchemar en cuisine", "", "Divertissement")
+    american = prog("Cauchemar en cuisine US", "", "Divertissement")
+    assert follows.matches(cec, french) and not follows.matches(cec, american)
+    assert follows.matches(us, american) and not follows.matches(us, french)
+    assert shows.guide_versions("Pékin Express", prog("Pékin Express : la route des Etats-Unis", "", "")) == {"FR"}
+    assert shows.label("Cauchemar en cuisine", "US") == "Cauchemar en cuisine (États-Unis)"
+    seen = shows.sheet("Cauchemar en cuisine", "FR")
+    assert seen["replay"]["name"] == "M6+" and seen["code"] == "FR", seen
     import wiki
     intro, parts = wiki.split("Un film.\n\n== Synopsis ==\n" + "histoire " * 20 + "\n\n=== Suite ===\nfin\n\n== Accueil ==\n"
                               + "bon " * 30 + "\n== Notes et références ==\n" + "x " * 90)

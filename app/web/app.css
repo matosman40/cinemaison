@@ -418,3 +418,8 @@ select{appearance:none;-webkit-appearance:none;padding-right:30px!important;back
 #where[data-k=soon] #whereCats,#where[data-k=all] #whereCats,#where[data-k=seen] #whereCats{display:none}
 .more{margin-top:30px}
 .filters select{padding-right:22px!important;background-position:right 6px center!important;background-size:12px!important}
+.episode{display:flex;gap:10px;align-items:flex-start;margin-bottom:14px}
+.episode .still{flex:0 0 96px;width:96px;border-radius:10px;aspect-ratio:16/9;object-fit:cover}
+.episode .info{display:flex;flex-direction:column;gap:2px;min-width:0}
+.episode .info p{margin:4px 0 0;font-size:13px}
+.showHead{margin:8px 56px 14px 0}

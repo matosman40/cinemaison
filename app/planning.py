@@ -15,12 +15,14 @@ def event(day, kind, title, detail, **more):
 
 def from_tmdb(data, today):
     out = []
+    followed = {f["tmdb"]: f["label"] for f in follows.store()["items"] if f.get("tmdb")}
     for item in data["soon"]:
         ref = {"type": item["type"], "id": item["id"], "poster": item["poster"], "where": item["included"][:2]}
         if item["type"] == "tv":
-            kind = "show" if SHOW_GENRES & set(item.get("genres", [])) else "series"
+            mine = followed.get(item["id"])
+            kind = "show" if mine or SHOW_GENRES & set(item.get("genres", [])) else "series"
             for e in item.get("episodes") or [item["next"]]:
-                out.append(event(e["date"], kind, item["title"],
+                out.append(event(e["date"], kind, mine or item["title"],
                                  f"Saison {e['season']}, épisode {e['episode']}", origin=item["origin"], **ref))
             continue
         for d in item["dates"]:
@@ -43,7 +45,8 @@ def from_guide():
                 what = (what + " (rediffusion)").strip()
             out.append(event(datetime.date.fromtimestamp(a["start"]).isoformat(), "show" if show else "sport",
                              a["title"], what, time=time.strftime("%H:%M", time.localtime(a["start"])),
-                             airing=a, where=[a["channel"]], replay=bool(a["replay"])))
+                             airing=a, where=[a["channel"]], replay=bool(a["replay"]),
+                             show={"name": follow["words"][0], "code": follow.get("version", "FR")} if show else None))
     return out
 
 
@@ -60,4 +63,6 @@ def overview():
     unique = {}
     for e in sorted((e for e in events if e["date"] >= today), key=lambda e: (e["date"], e["time"], e["title"])):
         unique.setdefault((e["date"], e["time"], e["title"], e["detail"]), e)
-    return {"events": list(unique.values()), "today": today, "error": error}
+    mine = {f["tmdb"]: {"name": f["words"][0], "code": f.get("version", "FR")}
+            for f in follows.store()["items"] if f.get("tmdb")}
+    return {"events": list(unique.values()), "today": today, "error": error, "shows": mine}

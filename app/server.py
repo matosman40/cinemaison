@@ -29,6 +29,7 @@ import news
 import planning
 import purchases
 import ratings
+import shows
 import themes
 import trakt
 import upcoming
@@ -382,6 +383,8 @@ class Handler(BaseHTTPRequestHandler):
             elif url.path == "/api/releases":
                 key = f"releases:{q.get('period', 'week')}:{q.get('source', 'tendances')}"
                 self.reply(200, cache.get(key, 900, lambda: discover.releases(q)))
+            elif url.path == "/api/show":
+                self.reply(200, shows.sheet(q.get("name", ""), q.get("version", "FR"), q.get("season", "0")))
             elif url.path == "/api/wiki":
                 self.reply(200, wiki.of(q.get("type"), q.get("id", "0"), q.get("title", "")))
             elif url.path == "/api/youtube":
