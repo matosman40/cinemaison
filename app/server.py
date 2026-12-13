@@ -36,6 +36,7 @@ import ratings
 import shows
 import themes
 import trakt
+import tunnel
 import upcoming
 import wiki
 import youtube
@@ -260,6 +261,14 @@ class Handler(BaseHTTPRequestHandler):
         with urllib.request.urlopen(req, timeout=20) as resp:
             self.reply(200, resp.read(), "image/jpeg", cache="private, max-age=86400")
 
+    def media(self, q):
+        """L'image Plex de la question en cours, pour un joueur qui ne voit pas l'écran."""
+        one = lambda name: q.get(name, [""])[0]
+        found = room.picture(one("code"), one("token"), one("what"))
+        if not found:
+            return self.reply(404, {"error": "image indisponible"})
+        return self.image(*found)
+
     def do_GET(self):
         try:
             url = urlsplit(self.path)
@@ -269,6 +278,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.file("index.html", "text/html")
             if url.path == "/jouer":                    # page des joueurs du quiz, sans mot de passe
                 return self.file("play.html", "text/html")
+            if url.path == "/api/play/media":
+                return self.media(parse_qs(url.query))
             if url.path == "/api/play/peek":
                 return self.reply(200, room.peek(parse_qs(url.query).get("code", [""])[0]))
             if url.path == "/api/play/state":
@@ -498,6 +509,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(403, {"error": "réservé à l'administrateur"})
             if self.path == "/api/quiz/check":
                 return self.reply(200, {"ok": quiz_match.matches(body.get("answer", ""), [str(a) for a in body.get("accept", [])][:12])})
+            if self.path == "/api/room/kick":
+                return self.reply(200, room.kick(body))
             if self.path == "/api/room/accept":
                 return self.reply(200, room.accept(body))
             if self.path == "/api/quiz/report":
@@ -636,9 +649,39 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
+PLAYER_FILES = ("/app.css", "/quiz.css", "/fx.js", "/quizui.js", "/play.js", "/font.woff2", "/icon.png")
+PLAYER_GET = ("/api/play/peek", "/api/play/state", "/api/play/media")
+PLAYER_POST = ("/api/play/join", "/api/play/answer", "/api/play/buzz", "/api/play/joker")
+
+
+class PlayHandler(Handler):
+    """La porte exposée sur Internet : la page des joueurs, et rien d'autre de l'application."""
+    timeout = 20
+
+    def do_GET(self):
+        url = urlsplit(self.path)
+        if url.path in ("/", "/jouer"):
+            return self.file("play.html", "text/html")
+        if url.path in PLAYER_FILES:
+            return self.file(url.path[1:], PUBLIC[url.path])
+        if url.path in PLAYER_GET:
+            return Handler.do_GET(self)
+        self.reply(404, {"error": "introuvable"})
+
+    def do_POST(self):
+        if urlsplit(self.path).path in PLAYER_POST and int(self.headers.get("Content-Length") or 0) <= 2000:
+            return Handler.do_POST(self)
+        self.close_connection = True
+        self.reply(404, {"error": "introuvable"})
+
+
 if __name__ == "__main__":
     threading.Thread(target=scheduler, daemon=True).start()
     threading.Thread(target=warm, daemon=True).start()
     threading.Thread(target=discover.ratings, args=([],), daemon=True).start()   # notes IMDb d'avance
+    if tunnel.PLAY_PORT:
+        players = ThreadingHTTPServer(("0.0.0.0", tunnel.PLAY_PORT), PlayHandler)
+        threading.Thread(target=players.serve_forever, daemon=True).start()
+        print(f"Page des joueurs du quiz sur le port {tunnel.PLAY_PORT}", flush=True)
     print(f"PlexNettoyeur sur le port {PORT}", flush=True)
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()

@@ -915,6 +915,52 @@ def main():
     done = room.screen(code)
     assert done["phase"] == "reveal" and done["players"][0]["name"] == "B" and done["players"][0]["score"] == 200, done
     room.close(code)
+    # porte Internet : la page des joueurs, et aucune route de l'application
+    import server
+    old_env = {k: os.environ.get(k) for k in ("PUBLIC_URL", "TUNNEL_METRICS")}
+    os.environ["PUBLIC_URL"] = "https://quiz.exemple.fr/"
+    door = server.ThreadingHTTPServer(("127.0.0.1", 0), server.PlayHandler)
+    threading.Thread(target=door.serve_forever, daemon=True).start()
+    door_url = f"http://127.0.0.1:{door.server_address[1]}"
+    def knock(route, body=None, **more):
+        req = urllib.request.Request(door_url + route, data=None if body is None else json.dumps(body).encode(),
+                                     headers={"X-Requested-With": "plexnettoyeur", **more})
+        try:
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                return resp.status, resp.read()
+        except urllib.error.HTTPError as e:
+            return e.code, e.read()
+    try:
+        party = room.create({"mode": "tv", "each": 3, "level": "normal"})
+        code = party["code"]
+        assert len(code) == 6 and party["public"] == "https://quiz.exemple.fr", party
+        assert knock("/")[0] == knock("/jouer?code=" + code)[0] == knock("/play.js")[0] == 200
+        joined = json.loads(knock("/api/play/join", {"code": code, "name": "Loin", "remote": True})[1])
+        polled = json.loads(knock(f"/api/play/state?code={code}&token={joined['token']}")[1])
+        assert polled["phase"] == "lobby"
+        room.advance({"code": code, "phase": "lobby", "n": 0})
+        room.rooms[code]["questions"][0]["image"] = "/api/image?w=780&h=440&p=/library/metadata/1/art"
+        polled = json.loads(knock(f"/api/play/state?code={code}&token={joined['token']}")[1])
+        assert polled["media"]["image"].startswith("/api/play/media?") and "library" not in polled["media"]["image"], polled
+        assert room.picture(code, joined["token"], "image") == ("/library/metadata/1/art", 780, 440)
+        assert room.picture(code, joined["token"], "poster") is None
+        for route in ("/index.html", "/app.js", "/api/session", "/api/scan", "/api/config", "/api/image?p=/library/metadata/1/art",
+                     "/api/room?code=" + code, "/api/play/media?code=0&token=x&what=image"):
+            assert knock(route)[0] != 200, route
+        for route in ("/api/login", "/api/setup", "/api/room", "/api/room/kick", "/api/quiz/check", "/api/delete"):
+            assert knock(route, {})[0] == 404, route
+        assert knock("/api/play/join", {"code": code, "name": "x" * 5000})[0] == 404
+        assert knock("/api/play/peek?code=" + code, Cookie="pn_session=faux")[0] == 200
+        room.close(code)
+        party = room.create({"mode": "tv", "each": 3, "level": "normal"})
+        a = room.join({"code": party["code"], "name": "A"})
+        assert not room.kick({"code": party["code"], "name": "A"})["players"] and a
+        room.close(party["code"])
+    finally:
+        door.shutdown()
+        door.server_close()
+        for k, v in old_env.items():
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
     saved = household.backup()
     assert "auth.json" not in saved["files"] and "config.json" in saved["files"]
     saved["files"]["config.json"]["live"] = True
@@ -1099,7 +1145,7 @@ def main():
     assert len(routes) > 60, routes
     public = {"/api/session", "/api/login", "/api/logout", "/api/setup",
               "/api/play/join", "/api/play/state", "/api/play/answer",
-              "/api/play/peek", "/api/play/buzz", "/api/play/joker"}  # joueurs du quiz : code et jeton
+              "/api/play/peek", "/api/play/buzz", "/api/play/joker", "/api/play/media"}  # joueurs du quiz : code et jeton
     for path in routes:
         if path in public:
             continue

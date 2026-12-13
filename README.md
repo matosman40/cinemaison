@@ -35,6 +35,7 @@ téléchargés chaque semaine, pour un usage personnel uniquement. Information c
   - Avec propositions, ou en écrivant le titre (accents, petites fautes et articles oubliés acceptés).
   - De 1 à 6 joueurs sur le même écran, ou jusqu'à 12 avec leurs téléphones (QR code) : équipes, buzzer, niveau enfant, jokers et manche finale.
   - Les questions déjà vues passent après les autres, et une question ratée peut être signalée pour ne plus revenir.
+  - Hors de la maison : [`docker-compose.cloudflare.yml`](docker-compose.cloudflare.yml) ajoute un tunnel Cloudflare gratuit (sans compte ni domaine). Seule la page des joueurs est exposée ; son adresse change à chaque redémarrage et le QR code la suit.
 - **Actus liées** : filtre films ou séries, lien vers la fiche citée, et articles du titre dans chaque fiche.
 - **Sauvegarde automatique** chaque semaine dans `/data/sauvegardes` (quatre gardées) et contrôle de santé du conteneur.
 - **Recherche par thème** (Découvrir, Chercher) : dinosaures, voyage dans le temps, absurde, zombies… ou tout autre mot, pour les films et les séries ; le thème peut devenir une catégorie.

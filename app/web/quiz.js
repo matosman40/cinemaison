@@ -471,7 +471,9 @@ function hostShow(d) {
 }
 const teamName = i => ["🔴", "🔵"][i] ?? "";
 function hostLobby(d) {
-  const url = `${location.origin}/jouer?code=${d.code}`;
+  // avec un tunnel Cloudflare, le QR code mène à l'adresse publique, valable partout
+  const base = d.public || location.origin;
+  const url = `${base}/jouer?code=${d.code}`;
   const qr = qrcode(0, "M");
   qr.addData(url);
   qr.make();
@@ -484,14 +486,22 @@ function hostLobby(d) {
   quizSheet(quizTitle("Rejoignez la partie"),
     el("div", {className: "hostJoin"},
       el("img", {className: "hostQr", src: qr.createDataURL(8, 16), alt: "QR code de la partie"}),
-      el("div", {}, el("p", {textContent: "Scannez avec votre téléphone, sur le même Wi-Fi, ou ouvrez"}),
-        el("p", {className: "hostUrl", textContent: `${location.host}/jouer`}), el("p", {className: "hostCode", textContent: d.code}))),
+      el("div", {}, el("p", {textContent: d.public ? "Scannez avec votre téléphone, où que vous soyez, ou ouvrez"
+          : "Scannez avec votre téléphone, sur le même Wi-Fi, ou ouvrez"}),
+        el("p", {className: "hostUrl", textContent: `${base.replace(/^https?:\/\//, "")}/jouer`}),
+        el("p", {className: "hostCode", textContent: d.code}),
+        d.public ? button("Copier l'invitation", "", guard(async () => {
+          if (navigator.share) return navigator.share({title: "Quiz", url}).catch(() => {});
+          await navigator.clipboard.writeText(url);
+          toast("Lien copié : envoyez-le aux joueurs.");
+        })) : "")),
     list, el("div", {className: "quizFoot"}, go));
   let joined = 0;
   host.update = now => {
     if (now.players.length > joined) FX.play("tap");
     joined = now.players.length;
-    list.replaceChildren(...now.players.map(p => el("span", {textContent: `${teamName(p.team)} ${p.junior ? "🧒 " : ""}${p.name}`.trim()})));
+    list.replaceChildren(...now.players.map(p => button(`${teamName(p.team)} ${p.junior ? "🧒 " : ""}${p.name} ✕`.trim(), "chipPlayer",
+      guard(async () => hostShow(await api("/api/room/kick", {code: d.code, name: p.name}))))));
     go.disabled = !now.players.length;
     go.textContent = now.players.length ? `Lancer la partie (${pl(now.players.length, "joueur")})` : "En attente des joueurs…";
   };

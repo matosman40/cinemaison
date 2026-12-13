@@ -179,6 +179,14 @@ dialog.quizMode{height:100dvh;max-height:100dvh;border-radius:0;padding-top:env(
   dialog.hosting .quizText.puzzle{font-size:30px}
 }
 
+.quizPlayers.big .chipPlayer{min-height:40px;padding:6px 14px;border-radius:99px;background:var(--raised);font-size:17px;font-weight:700}
+.playMedia{display:grid;gap:8px;margin-bottom:8px}
+.playMedia:empty{display:none}
+.playMedia .quizFrame iframe{position:absolute;left:0;top:-70px;width:100%;height:calc(100% + 140px);border:0}
+.playMedia audio{width:100%}
+.playPoster{display:block;width:96px;margin:10px auto 0;border-radius:10px}
+.hostUrl{overflow-wrap:anywhere}
+
 /* téléphone d'un joueur */
 .play{max-width:520px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 24px)}
 .play input:not([type=range]){width:100%;margin:6px 0;font-size:18px;text-align:center}

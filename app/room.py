@@ -7,9 +7,11 @@ import random
 import secrets
 import threading
 import time
+import urllib.parse
 
 import quiz
 import quiz_match
+import tunnel
 
 MAX_PLAYERS = 12
 IDLE = 2 * 3600                                          # une partie abandonnée s'efface
@@ -176,7 +178,7 @@ def _holder(room):
 def _screen(code, room):
     """Ce que l'écran principal affiche."""
     _tick(room)
-    out = {"code": code, "phase": room["phase"], "n": room["n"], "version": room["version"],
+    out = {"code": code, "public": room["public"], "phase": room["phase"], "n": room["n"], "version": room["version"],
            "total": len(room["questions"]), "players": _ranking(room), "teams": _teams(room), "left": _left(room),
            "limit": None, "buzzer": room["buzzer"], "buzz": _holder(room)}
     if room["phase"] in ("question", "reveal"):
@@ -198,18 +200,20 @@ def create(body):
     questions = quiz.build(str(body.get("mode", "mix")), body.get("each", 10), bool(body.get("family")),
                            str(body.get("level", "progressive")), final=bool(body.get("final")),
                            free=bool(body.get("free")))["questions"]
+    public = tunnel.address()
+    digits = 6 if public else 4                          # sur Internet, un code plus long
     with lock:
         now = time.time()
         for code in [c for c, r in rooms.items() if now - r["touched"] > IDLE]:
             del rooms[code]
         while len(rooms) >= 5:
             del rooms[min(rooms, key=lambda c: rooms[c]["touched"])]
-        code = str(secrets.randbelow(9000) + 1000)
-        while code in rooms:
-            code = str(secrets.randbelow(9000) + 1000)
+        code = ""
+        while not code or code in rooms:
+            code = str(secrets.randbelow(9 * 10 ** (digits - 1)) + 10 ** (digits - 1))
         room = rooms[code] = {"questions": questions, "timer": bool(body.get("timer")), "teams": bool(body.get("teams")),
                               "buzzer": bool(body.get("buzzer")), "phase": "lobby", "n": 0, "version": 0, "players": {},
-                              "touched": now, "started": now, "buzz": None, "buzzed": 0}
+                              "touched": now, "started": now, "buzz": None, "buzzed": 0, "public": public}
         return _screen(code, room)
 
 
@@ -286,7 +290,7 @@ def join(body):
         token = secrets.token_urlsafe(12)
         team = body.get("team") if body.get("team") in (0, 1) else _smaller(room)
         room["players"][token] = {"name": name, "score": 0, "streak": 0, "pick": None, "win": False, "gained": 0,
-                                  "junior": bool(body.get("junior")), "team": team if room["teams"] else None,
+                                  "junior": bool(body.get("junior")), "remote": bool(body.get("remote")), "team": team if room["teams"] else None,
                                   "half": 1, "thief": 1, "steal": False, "locked": False, "hidden": [], "hinted": False,
                                   "before": 0}
         room["version"] += 1
@@ -315,6 +319,9 @@ def view(code, token):
             q = _question(room)
             out["question"] = {k: q[k] for k in ("type", "ask", "prompt", "choices", "emoji", "text", "level", "double",
                                                  "min", "max") if k in q}
+            if me["remote"]:
+                out["media"] = _media(q, str(code), str(token), room["phase"] == "reveal")
+                out["level"] = q["level"]
             if _writes(q, me):
                 out["question"].pop("choices", None)
                 out["question"]["free"] = True
@@ -330,6 +337,44 @@ def view(code, token):
         if room["phase"] in ("reveal", "end"):
             out["ranking"] = [{k: r[k] for k in ("name", "score", "rank", "team")} for r in ranking]
         return out
+
+
+def _media(q, code, token, revealed):
+    """Image, portraits, extrait ou musique : pour jouer sans voir l'écran principal."""
+    def address(value, what):
+        if not value.startswith("/api/image?"):
+            return value
+        return "/api/play/media?" + urllib.parse.urlencode({"code": code, "token": token, "what": what})
+    out = {k: q[k] for k in ("videos", "audio", "people", "tiles") if k in q}
+    if q.get("image"):
+        out["image"] = address(q["image"], "image")
+    if revealed and q.get("poster"):
+        out["poster"] = address(q["poster"], "poster")
+    return out
+
+
+def picture(code, token, what):
+    """Le chemin Plex (et la taille) d'une image de la question en cours."""
+    with lock:
+        room, _ = _player(code, token)
+        if room["phase"] not in ("question", "reveal") or what not in ("image", "poster"):
+            return None
+        if what == "poster" and room["phase"] != "reveal":
+            return None
+        value = str(_question(room).get(what, ""))
+    found = urllib.parse.parse_qs(urllib.parse.urlsplit(value).query)
+    return (found["p"][0], 780, 440) if value.startswith("/api/image?") else None
+
+
+def kick(body):
+    """Retire un joueur avant le début : un intrus, ou un prénom mal tapé."""
+    with lock:
+        room = _room(body.get("code"))
+        if room["phase"] == "lobby":
+            for token in [t for t, p in room["players"].items() if p["name"] == body.get("name")]:
+                del room["players"][token]
+                room["version"] += 1
+        return _screen(str(body.get("code")), room)
 
 
 def _active(body):
