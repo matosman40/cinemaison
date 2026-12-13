@@ -732,6 +732,44 @@ def main():
     finally:
         core.request = old_request
         core.save_config({"youtube_key": old_key})
+    import quiz
+    for rows in (quiz.FILMS, quiz.SERIES, quiz.SHOWS):
+        assert len({r[0] for r in rows}) == len(rows) == len({r[1] for r in rows})
+    old_tmdb_key = core.config()["tmdb_key"]
+    core.save_config({"tmdb_key": ""})
+    try:
+        got = quiz.build("rebus", 10, True)["questions"]
+        adults = {r[1] for r in quiz.FILMS + quiz.SERIES if not r[2]}
+        assert len(got) == 10 and all(len(set(x["choices"])) == 4 and x["choices"][x["answer"]] == x["title"]
+                                      and x["title"] not in adults for x in got), got
+        assert quiz.build("tv", 5)["questions"][0]["emoji"]
+        assert quiz.masked("Harry découvre qu'il est sorcier. Harry Potter part.", "Harry Potter").count("…") == 3
+    finally:
+        core.save_config({"tmdb_key": old_tmdb_key})
+    import music
+    def fake_tmdb(cfg, path, **params):
+        if "discover" in path:
+            kind, page = path.rsplit("/", 1)[1], params["page"]
+            return {"results": [{"id": page * 10 + i, "title": f"Œuvre {kind} {page}-{i}", "overview": "Une longue histoire. " * 8,
+                                 "backdrop_path": "/b.jpg", "poster_path": "/p.jpg"} for i in range(8)]}
+        if path.endswith("/images"):
+            return {"backdrops": [{"file_path": "/s.jpg"}]}
+        if path.endswith("/credits"):
+            return {"cast": [{"name": n} for n in ("A", "B", "C")]}
+        return {"results": []}
+    real_tmdb, real_apple, old_tmdb_key = core.tmdb, music.apple, core.config()["tmdb_key"]
+    core.tmdb = fake_tmdb
+    music.apple = lambda path, **p: {"results": [{"previewUrl": "https://audio-ssl.itunes.apple.com/a.m4a", "trackName": "Theme",
+        "artistName": "John Williams Hans Zimmer Klaus Badelt James Horner Silvestri Conti Schifrin Shore Parker Tiersen Morricone Mancini Faltermeyer Djawadi Dixon Rembrandts Krull Elfman"}]}
+    core.save_config({"tmdb_key": "clef-de-test"})
+    try:
+        for mode in quiz.MODES:
+            got = quiz.build(mode, 6)["questions"]
+            assert len(got) == 6 and (mode == "mix" or {x["type"] for x in got} == {"rebus" if mode == "tv" else mode}), (mode, got)
+            assert all(x["choices"][x["answer"]] == x["title"] and len(set(x["choices"])) == 4 for x in got), got
+    finally:
+        core.tmdb, music.apple = real_tmdb, real_apple
+        core.save_config({"tmdb_key": old_tmdb_key})
     saved = household.backup()
     assert "auth.json" not in saved["files"] and "config.json" in saved["files"]
     saved["files"]["config.json"]["live"] = True

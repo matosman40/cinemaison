@@ -1,0 +1,228 @@
+"""Quiz en famille sur les films, séries et émissions les plus connus."""
+import random
+import re
+from concurrent.futures import ThreadPoolExecutor
+
+import core
+import music
+import tv
+
+MODES = ("mix", "rebus", "music", "image", "cast", "story", "tv")
+
+# rébus : (emojis, titre, pour toute la famille)
+FILMS = [("🦁👑", "Le Roi lion", 1), ("❄️👸⛄", "La Reine des neiges", 1), ("🚢🧊💔", "Titanic", 1),
+         ("🦖🏝️🔬", "Jurassic Park", 1), ("👽🚲🌕", "E.T. l'extra-terrestre", 1), ("🐠🔍🌊", "Le Monde de Nemo", 1),
+         ("🐀👨‍🍳🗼", "Ratatouille", 1), ("🎈🏠👴", "Là-haut", 1), ("🤠🚀🧸", "Toy Story", 1),
+         ("👻🚫🔫", "SOS Fantômes", 1), ("⚡👓🧙", "Harry Potter à l'école des sorciers", 1),
+         ("💍🌋🧝", "Le Seigneur des anneaux", 1), ("🦈🏖️🚤", "Les Dents de la mer", 0), ("🕷️🧑🏙️", "Spider-Man", 1),
+         ("🦇🃏🌃", "The Dark Knight", 0), ("🏃🍫🪶", "Forrest Gump", 1), ("💊🕶️💻", "Matrix", 0),
+         ("🚗⚡⏰", "Retour vers le futur", 1), ("🌌🌽⏳", "Interstellar", 1), ("💤🌀🧠", "Inception", 0),
+         ("👹🫏🏰", "Shrek", 1), ("👹👁️🚪", "Monstres et Cie", 1), ("🤖🌱🚀", "WALL·E", 1),
+         ("🐼🥋🍜", "Kung Fu Panda", 1), ("🧞🪔🐒", "Aladdin", 1), ("🧜‍♀️🦀🔱", "La Petite Sirène", 1),
+         ("🌹🥀🐻", "La Belle et la Bête", 1), ("🐘👂🎪", "Dumbo", 1), ("🥊🔔🏆", "Rocky", 1),
+         ("🏠🎄🪤", "Maman, j'ai raté l'avion", 1), ("🏴‍☠️💀⚓", "Pirates des Caraïbes", 1),
+         ("🦸👨‍👩‍👧‍👦🔴", "Les Indestructibles", 1), ("😀😢😡", "Vice-versa", 1), ("💀🎸🌼", "Coco", 1),
+         ("🌊⛵🐔", "Vaiana", 1), ("🚕💨🇫🇷", "Taxi", 1), ("♿😄🤝", "Intouchables", 1),
+         ("🧀🌧️🏤", "Bienvenue chez les Ch'tis", 1), ("⚔️🕰️🤢", "Les Visiteurs", 1),
+         ("🧚🥄🍮", "Le Fabuleux Destin d'Amélie Poulain", 1), ("🏛️🐫👑", "Astérix et Obélix : Mission Cléopâtre", 1),
+         ("👨‍🚀🥔🔴", "Seul sur Mars", 1), ("🗡️🏟️🐅", "Gladiator", 0), ("🦍🏙️✈️", "King Kong", 0),
+         ("🎤🐨🎭", "Tous en scène", 1), ("🐶⚫⚪", "Les 101 Dalmatiens", 1), ("👱‍♀️💗🚗", "Barbie", 1),
+         ("🐝🎬🍯", "Bee Movie", 1), ("🐧💃❄️", "Happy Feet", 1), ("🦕🥚🐿️", "L'Âge de glace", 1)]
+SERIES = [("🧪👨‍🏫💰", "Breaking Bad", 0), ("🐉❄️👑", "Game of Thrones", 0), ("🙃🚲🔦", "Stranger Things", 0),
+          ("🟢🔺🦑", "Squid Game", 0), ("🎭💰🏦", "La Casa de Papel", 0), ("☕🛋️👫", "Friends", 1),
+          ("🟡👨‍👩‍👧‍👦🍩", "Les Simpson", 1), ("🧟🤠🚶", "The Walking Dead", 0), ("✈️🏝️❓", "Lost", 0),
+          ("👨‍⚕️💊🦯", "Dr House", 0), ("🖤🖐️🏫", "Mercredi", 1), ("🧙🪙🐺", "The Witcher", 0),
+          ("🕵️🎩💎", "Lupin", 1), ("👑🇬🇧📜", "The Crown", 1), ("🏴‍☠️👒🍖", "One Piece", 1),
+          ("🍥🦊🥷", "Naruto", 1), ("⚡🐭🔴", "Pokémon", 1)]
+SHOWS = [("🏝️🔥🗿", "Koh-Lanta", 1), ("🎒🌏👍", "Pékin Express", 1), ("👨‍🍳🔪🏆", "Top Chef", 1),
+         ("😱🍳🧯", "Cauchemar en cuisine", 1), ("🚜❤️🌾", "L'amour est dans le pré", 1),
+         ("🎤🔴💺", "The Voice", 1), ("🏰🗝️🌊", "Fort Boyard", 1), ("🍰🧁🥇", "Le meilleur pâtissier", 1),
+         ("🎶📝🤐", "N'oubliez pas les paroles", 1), ("🕛🌟💰", "Les 12 coups de midi", 1),
+         ("💰❓📞", "Qui veut gagner des millions ?", 1), ("💃🕺⭐", "Danse avec les stars", 1),
+         ("❓🏆🧠", "Questions pour un champion", 1), ("🎭🦄🎤", "Mask Singer", 1), ("💍👰🧪", "Mariés au premier regard", 0)]
+
+# blind test : (titre, série ?, compositeur ou interprète attendu, recherche Apple, famille)
+TUNES = [("Star Wars", 0, "williams", "star wars main title john williams", 1),
+         ("Harry Potter", 0, "williams", "harry potter hedwig's theme john williams", 1),
+         ("Jurassic Park", 0, "williams", "jurassic park theme john williams", 1),
+         ("Indiana Jones", 0, "williams", "indiana jones raiders march john williams", 1),
+         ("E.T. l'extra-terrestre", 0, "williams", "e.t. flying theme john williams", 1),
+         ("Superman", 0, "williams", "superman main theme john williams", 1),
+         ("Les Dents de la mer", 0, "williams", "jaws main title john williams", 0),
+         ("Pirates des Caraïbes", 0, "badelt", "he's a pirate klaus badelt", 1),
+         ("Titanic", 0, "horner", "titanic james horner", 1),
+         ("Gladiator", 0, "zimmer", "gladiator now we are free hans zimmer", 0),
+         ("Interstellar", 0, "zimmer", "interstellar cornfield chase hans zimmer", 1),
+         ("Inception", 0, "zimmer", "inception time hans zimmer", 0),
+         ("Retour vers le futur", 0, "silvestri", "back to the future alan silvestri", 1),
+         ("Avengers", 0, "silvestri", "the avengers alan silvestri", 1),
+         ("Rocky", 0, "conti", "gonna fly now bill conti", 1),
+         ("Mission : Impossible", 0, "schifrin", "mission impossible theme lalo schifrin", 1),
+         ("Le Seigneur des anneaux", 0, "shore", "lord of the rings concerning hobbits howard shore", 1),
+         ("SOS Fantômes", 0, "parker", "ghostbusters ray parker", 1),
+         ("Le Fabuleux Destin d'Amélie Poulain", 0, "tiersen", "amelie comptine d'un autre ete yann tiersen", 1),
+         ("Le Bon, la Brute et le Truand", 0, "morricone", "the good the bad and the ugly morricone", 0),
+         ("La Panthère rose", 0, "mancini", "pink panther theme henry mancini", 1),
+         ("Top Gun", 0, "faltermeyer", "top gun anthem faltermeyer", 1),
+         ("Game of Thrones", 1, "djawadi", "game of thrones main title ramin djawadi", 0),
+         ("Stranger Things", 1, "dixon", "stranger things kyle dixon michael stein", 0),
+         ("Friends", 1, "rembrandts", "i'll be there for you rembrandts", 1),
+         ("La Casa de Papel", 1, "krull", "my life is going on cecilia krull", 0),
+         ("Les Simpson", 1, "elfman", "the simpsons main title danny elfman", 1)]
+
+_posters = {}
+
+
+def poster(kind, title):
+    """Affiche pour la réponse ; rien si TMDB n'est pas réglé."""
+    cfg = core.config()
+    if not cfg["tmdb_key"]:
+        return {}
+    if (kind, title) not in _posters:
+        try:
+            found = core.tmdb(cfg, f"/search/{kind}", query=title, language="fr-FR").get("results", [])
+        except RuntimeError:
+            return {}
+        x = next((x for x in found if x.get("poster_path")), None)
+        _posters[(kind, title)] = {"id": x["id"],
+                                   "poster": "https://image.tmdb.org/t/p/w342" + x["poster_path"]} if x else {}
+    return _posters[(kind, title)]
+
+
+def choices(answer, others):
+    """Quatre propositions mélangées, et la place de la bonne."""
+    wrong = random.sample([o for o in dict.fromkeys(others) if o != answer], 3)
+    out = wrong + [answer]
+    random.shuffle(out)
+    return {"choices": out, "answer": out.index(answer)}
+
+
+def rebus(entry, pool, kind, what):
+    emojis, title, _ = entry
+    return {"type": "rebus", "prompt": f"Quel{'le' if what == 'émission' else ''} {what} se cache derrière ce rébus ?",
+            "emoji": emojis, "title": title, "kind": kind,
+            **choices(title, [e[1] for e in pool])}
+
+
+def music_question(entry):
+    title, series, who, term, _ = entry
+    found = music.apple("search", term=term, media="music", entity="song", limit=15).get("results", [])
+    for t in found:
+        label = tv.plain(f"{t.get('collectionName', '')} {t.get('trackName', '')}")
+        if t.get("previewUrl") and who in tv.plain(t.get("artistName", "")) and "karaoke" not in label:
+            return {"type": "music", "prompt": "De quelle série vient cette musique ?" if series
+                    else "De quel film vient cette musique ?", "audio": t["previewUrl"],
+                    "detail": f"{t.get('trackName', '')}, {t.get('artistName', '')}",
+                    "title": title, "kind": "tv" if series else "movie",
+                    **choices(title, [x[0] for x in TUNES if x[1] == series])}
+    return None
+
+
+def famous(family):
+    """Les films et séries les plus notés sur TMDB, donc les plus connus."""
+    cfg = core.config()
+    out = {"movie": [], "tv": []}
+    for kind, pages in (("movie", 6), ("tv", 3)):
+        extra = {"with_genres": "16|10751"} if family else {}
+        for page in random.sample(range(1, pages + 1), 2):
+            found = core.tmdb(cfg, f"/discover/{kind}", language="fr-FR", sort_by="vote_count.desc",
+                              include_adult="false", page=page, **extra).get("results", [])
+            out[kind] += [{"id": x["id"], "kind": kind, "title": x.get("title") or x.get("name", ""),
+                           "summary": x.get("overview", ""), "backdrop": x.get("backdrop_path"),
+                           "poster": x.get("poster_path")} for x in found]
+    return out
+
+
+def reveal(x):
+    return {"title": x["title"], "kind": x["kind"], "id": x["id"],
+            "poster": "https://image.tmdb.org/t/p/w342" + x["poster"] if x["poster"] else ""}
+
+
+def word(kind):
+    return "série" if kind == "tv" else "film"
+
+
+def image_question(x, pool):
+    found = core.tmdb(core.config(), f"/{x['kind']}/{x['id']}/images", include_image_language="null").get("backdrops", [])
+    paths = [b["file_path"] for b in found[:8]] or [x["backdrop"]]          # sans texte, pour ne pas donner le titre
+    path = random.choice(paths)
+    if not path:
+        return None
+    return {"type": "image", "prompt": f"De quel{'le' if x['kind'] == 'tv' else ''} {word(x['kind'])} vient cette image ?",
+            "image": "https://image.tmdb.org/t/p/w780" + path, **reveal(x), **choices(x["title"], [p["title"] for p in pool])}
+
+
+def cast_question(x, pool):
+    cast = core.tmdb(core.config(), f"/{x['kind']}/{x['id']}/credits", language="fr-FR").get("cast", [])[:3]
+    if len(cast) < 3:
+        return None
+    return {"type": "cast", "prompt": f"Dans quel{'le' if x['kind'] == 'tv' else ''} {word(x['kind'])} jouent-ils ensemble ?",
+            "people": [{"name": p["name"], "photo": "https://image.tmdb.org/t/p/w185" + p["profile_path"]
+                        if p.get("profile_path") else ""} for p in cast],
+            **reveal(x), **choices(x["title"], [p["title"] for p in pool])}
+
+
+def masked(summary, title):
+    """Le résumé sans les mots du titre."""
+    for part in re.findall(r"\w{3,}", title):
+        if tv.plain(part) not in ("les", "the", "des", "une"):
+            summary = re.sub(rf"\b{re.escape(part)}\b", "…", summary, flags=re.IGNORECASE)
+    return summary
+
+
+def story_question(x, pool):
+    if len(x["summary"]) < 80:
+        return None
+    return {"type": "story", "prompt": f"Quel{'le' if x['kind'] == 'tv' else ''} {word(x['kind'])} raconte cette histoire ?",
+            "text": masked(x["summary"], x["title"])[:420], **reveal(x), **choices(x["title"], [p["title"] for p in pool])}
+
+
+def safely(job):
+    try:
+        return job()
+    except (RuntimeError, KeyError, ValueError, TypeError):
+        return None
+
+
+def build(mode="mix", count=10, family=False):
+    """Des questions prêtes à jouer ; celles qui échouent sont remplacées."""
+    if mode not in MODES:
+        raise RuntimeError("Jeu inconnu.")
+    cfg = core.config()
+    count = max(3, min(int(count), 40))
+    keep = lambda rows: [r for r in rows if r[-1] or not family]
+    kinds = [mode] if mode != "mix" else ["rebus", "music"] + (["image", "cast", "story"] if cfg["tmdb_key"] else []) + ["tv"]
+    if not cfg["tmdb_key"] and mode in ("image", "cast", "story"):
+        raise RuntimeError("Ce jeu a besoin de la clé TMDB (Réglages > Connexions et clés).")
+    pools = famous(family) if {"image", "cast", "story"} & set(kinds) else {"movie": [], "tv": []}
+    stock = {}
+    films, series, shows = keep(FILMS), keep(SERIES), keep(SHOWS)
+    stock["rebus"] = ([lambda e=e: rebus(e, FILMS, "movie", "film") for e in films]
+                      + [lambda e=e: rebus(e, SERIES, "tv", "série") for e in series])
+    stock["tv"] = [lambda e=e: rebus(e, SHOWS, "show", "émission") for e in shows]
+    stock["music"] = [lambda e=e: music_question(e) for e in keep(TUNES)]
+    every = pools["movie"] + pools["tv"]
+    for name, make in (("image", image_question), ("cast", cast_question), ("story", story_question)):
+        stock[name] = [lambda x=x, make=make: make(x, pools[x["kind"]]) for x in every]
+    for jobs in stock.values():
+        random.shuffle(jobs)
+    out, seen = [], set()
+    with ThreadPoolExecutor(6) as pool:
+        while len(out) < count and any(stock[k] for k in kinds):
+            batch = []
+            while len(batch) < count - len(out) and any(stock[k] for k in kinds):
+                kind = kinds[(len(out) + len(batch)) % len(kinds)]
+                if not stock[kind]:
+                    kind = next(k for k in kinds if stock[k])
+                batch.append(stock[kind].pop())
+            for q in pool.map(safely, batch):
+                if q and q["title"] not in seen:
+                    seen.add(q["title"])
+                    out.append(q)
+        for q in out:
+            if q["type"] in ("rebus", "music") and q["kind"] != "show":
+                q.update(safely(lambda q=q: poster(q["kind"], q["title"])) or {})
+    if not out:
+        raise RuntimeError("Aucune question disponible pour le moment (Apple ou TMDB ne répond pas).")
+    random.shuffle(out)
+    return {"questions": out}

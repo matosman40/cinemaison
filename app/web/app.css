@@ -442,3 +442,20 @@ details.svc summary::-webkit-details-marker{display:none}
 .svcState{font-weight:400;font-size:13px;color:var(--mut);overflow-wrap:anywhere}
 .svcState:empty{display:none}
 #conn #status{margin-bottom:8px}
+.pills.wrap{flex-wrap:wrap;overflow:visible;margin:0;padding:0}
+.quizTop{display:flex;justify-content:space-between;gap:8px;margin:14px 56px 0 0;color:var(--mut);font-size:14px;font-weight:600}
+.quizClock{margin:4px 0;font-weight:700;color:var(--accent);font-variant-numeric:tabular-nums;min-height:1.4em}
+.quizPrompt{margin:6px 0 14px;text-wrap:balance}
+.quizEmoji{font-size:64px;text-align:center;margin:10px 0 18px;line-height:1.2}
+.quizImage{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:14px;margin-bottom:14px}
+.quizText{font-size:15px;margin-bottom:14px}
+.answers{display:grid;gap:8px;margin-top:14px}
+.answers .answer{min-height:52px;text-align:left;padding:10px 16px}
+.answers .answer:disabled{opacity:.55}
+.answers .answer.right{opacity:1;background:var(--ok);color:var(--bg)}
+.answers .answer.wrong{opacity:1;background:var(--bad);color:var(--bg)}
+.verdict{font-family:var(--display);font-size:22px;font-weight:750;margin:18px 0 8px}
+.verdict.win{color:var(--ok)}.verdict.lose{color:var(--bad)}
+.quizAnswer{display:flex;gap:12px;align-items:center;margin-bottom:6px}
+.quizAnswer img{width:72px;min-width:0;border-radius:10px}
+.quizScore{font-family:var(--display);font-size:40px;font-weight:750;text-align:center;margin:20px 0}
