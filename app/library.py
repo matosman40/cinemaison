@@ -212,6 +212,9 @@ def diagnostic():
     """Ce que l'application reconnaît, ignore, et pourquoi."""
     cfg = core.config()
     lines = [{"title": s["name"], "ok": s["ok"], "text": s["info"]} for s in core.check_services()]
+    import connections                     # ici : connections importe ce module
+    lines += [{"title": s["name"], "ok": s["ok"], "text": s["info"]}
+              for s in connections.check(keys=("youtube", "omdb", "jdownloader", "ntfy"))]
 
     def add(title, ok, text):
         lines.append({"title": title, "ok": ok, "text": text})

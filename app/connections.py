@@ -99,7 +99,7 @@ def ntfy(cfg, fresh):
     return "notification envoyée"
 
 
-def check(only=""):
+def check(only="", keys=()):
     """[{id, name, ok, info}] ; ok vaut None quand le service n'est pas configuré."""
     cfg = core.config()
     if only and only not in NAMES:
@@ -110,7 +110,7 @@ def check(only=""):
              "ntfy": lambda c: ntfy(c, bool(only))}
     secrets = [cfg[k] for k in core.SECRETS if len(cfg[k]) >= 6]     # plus court : masquerait des mots
     out = []
-    for key in [only] if only else list(NAMES):
+    for key in [only] if only else list(keys or NAMES):
         try:
             info = tests[key](cfg)
             ok = None if info is None else True

@@ -368,6 +368,7 @@ def main():
     assert "SurCanal (2020)" in titles(), titles()
     assert core.missing_bins(core.config()) == ["Radarr", "Sonarr (injoignable)"], core.missing_bins(core.config())
     assert any(x["title"] == "Films vus par l'application" for x in library.diagnostic())
+    assert {"OMDb", "YouTube", "JDownloader", "Notifications"} <= {x["title"] for x in library.diagnostic()}
 
     # séries par saison : simulation, puis suppression réelle sans toucher au fichier partagé
     core.save_config({"live": False, "delete_unmanaged": False})
