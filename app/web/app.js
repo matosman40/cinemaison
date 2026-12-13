@@ -374,6 +374,34 @@ function moreOffers(p) {
   return el("details", {className: "offers"}, el("summary", {textContent: "Autres offres (" + pl(count, "plateforme") + ")"}),
     ...groups.map(g => offerGroup(...g)));
 }
+// diaporama : une image par écran, un compteur, et le plein écran au toucher
+function slides(rail, count) {
+  rail.onscroll = () => {
+    const step = rail.firstElementChild.offsetWidth + parseFloat(getComputedStyle(rail).columnGap || 0);
+    count.textContent = `${Math.round(rail.scrollLeft / step) + 1} / ${rail.children.length}`;
+  };
+}
+function slideshow(stills) {
+  const count = el("p", {className: "mut small count", textContent: `1 / ${stills.length}`});
+  const rail = el("div", {className: "rail shots"}, ...stills.map((src, i) => {
+    const b = el("button", {type: "button", className: "shot", ariaLabel: `Agrandir l'image ${i + 1}`}, picture(src, "", ""));
+    b.onclick = () => viewer(stills, i);
+    return b;
+  }));
+  slides(rail, count);
+  return [rail, count];
+}
+function viewer(stills, start) {
+  const count = el("p", {className: "count", textContent: `${start + 1} / ${stills.length}`});
+  const rail = el("div", {className: "slides"}, ...stills.map(src => el("div", {}, picture(src, "", ""))));
+  const box = el("dialog", {className: "viewer", ariaLabel: "Images"}, rail, count,
+    button("Fermer", "shut", () => box.close()));
+  box.onclose = () => box.remove();
+  document.body.append(box);
+  box.showModal();
+  rail.scrollLeft = start * rail.clientWidth;
+  slides(rail, count);
+}
 function face(p, sub) {
   const b = el("button", {type: "button", className: "actor"},
     el("span", {className: "face"}, picture(p.photo, "", p.name.split(" ").map(w => w[0]).slice(0, 2).join(""))),
@@ -554,7 +582,7 @@ async function openWhere(r) {
     ...[["Réalisation des épisodes", f?.directing], ["Scénario", f?.writers], ["D'après l'œuvre de", f?.authors]].map(([name, list]) =>
       list?.length ? section(name, el("div", {className: "cast"}, ...list.map(x => face(x, x.episodes ? x.episodes + " ép." : "")))) : ""),
     f?.cast.length ? section("Distribution", el("div", {className: "cast"}, ...f.cast.map(x => face(x, x.role)))) : "",
-    f?.stills.length ? section("Images", el("div", {className: "rail shots"}, ...f.stills.map(src => picture(src, "", "")))) : "",
+    f?.stills.length ? section("Images", ...slideshow(f.stills)) : "",
     f?.studios.length ? section(f.type === "tv" ? "Diffuseur" : "Studios", el("div", {className: "brands"}, ...f.studios.map(logoChip))) : "",
     f?.similar.length ? section("Dans le même genre", el("div", {className: "rail"}, ...f.similar.map(tile))) : "",
     t.status === "rejected" ? el("p", {className: "mut", textContent: "Fiche détaillée indisponible : " + t.reason.message}) : "",

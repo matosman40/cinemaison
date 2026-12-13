@@ -272,7 +272,15 @@ button.play svg,.thumbv svg{fill:currentColor}
 .thumbv img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .thumbv svg{position:relative;width:40px;height:40px;padding:10px;border-radius:50%;background:#000a;color:#fff}
 .clip .sub{font-size:11px;color:var(--mut);font-weight:400}
-.rail.shots img{flex:0 0 260px;aspect-ratio:16/9;border-radius:12px;object-fit:cover;scroll-snap-align:start}
+.rail.shots .shot{flex:0 0 88%;max-width:460px;min-width:0;padding:0;border:0;border-radius:14px;overflow:hidden;aspect-ratio:16/9;background:var(--raised);scroll-snap-align:start}
+.rail.shots .shot img{display:block;width:100%;height:100%;object-fit:cover}
+.count{text-align:center;margin:8px 0 0;font-variant-numeric:tabular-nums}
+dialog.viewer{width:100%;height:100%;max-width:100%;max-height:100%;margin:0;padding:0;border:0;background:#000;color:#fff}
+.viewer .slides{display:flex;height:100%;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}
+.viewer .slides>div{flex:0 0 100%;display:flex;align-items:center;justify-content:center;scroll-snap-align:center;scroll-snap-stop:always}
+.viewer .slides img{width:100%;height:100%;object-fit:contain}
+.viewer .count{position:absolute;left:0;right:0;bottom:calc(72px + env(safe-area-inset-bottom));margin:0;pointer-events:none}
+.viewer .shut{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom));min-height:44px;padding:0 28px;border:0;border-radius:22px;background:#ffffff26;color:#fff}
 .episode{display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--line)}
 .episode.sk{min-height:80px;margin-bottom:8px;border-radius:12px}
 .episode .still{display:flex;flex:0 0 112px;aspect-ratio:16/9;align-items:center;justify-content:center;border-radius:10px;overflow:hidden;background:var(--raised);color:var(--mut)}
@@ -418,10 +426,7 @@ select{appearance:none;-webkit-appearance:none;padding-right:30px!important;back
 #where[data-k=soon] #whereCats,#where[data-k=all] #whereCats,#where[data-k=seen] #whereCats{display:none}
 .more{margin-top:30px}
 .filters select{padding-right:22px!important;background-position:right 6px center!important;background-size:12px!important}
-.episode{display:flex;gap:10px;align-items:flex-start;margin-bottom:14px}
-.episode .still{flex:0 0 96px;width:96px;border-radius:10px;aspect-ratio:16/9;object-fit:cover}
-.episode .info{display:flex;flex-direction:column;gap:2px;min-width:0}
-.episode .info p{margin:4px 0 0;font-size:13px}
+.episode img.still{flex:0 0 96px;width:96px;min-width:0;height:auto;align-self:flex-start;border-radius:10px;object-fit:cover}
 .showHead{margin:8px 56px 14px 0}
 details.offers summary{cursor:pointer;min-height:44px;display:flex;align-items:center;justify-content:space-between;padding:0 14px;border:1px solid rgba(128,128,128,.35);border-radius:12px;font-weight:600;list-style:none}
 details.offers summary::-webkit-details-marker{display:none}
