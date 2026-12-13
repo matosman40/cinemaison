@@ -73,6 +73,7 @@ function card(i) {
 }
 
 function sheet(...nodes) {
+  stopVideos();
   $("#sheetBody").replaceChildren(...nodes);
   if (!$("#sheet").open) $("#sheet").showModal();
 }
@@ -477,9 +478,16 @@ function youtubeBlock(title, type) {
   seen.observe(block);
   return block;
 }
+// aucune vidéo ne continue hors de l'écran : fiche fermée, autre onglet, application réduite
+function stopVideos() {
+  document.querySelectorAll(".player").forEach(p => p.parentElement.replaceChildren());
+}
+$("#sheet").addEventListener("close", stopVideos);
 function playVideo(v, stage) {
+  stopVideos();
+  stopMusic();
   const key = encodeURIComponent(v.key);
-  const frame = el("iframe", {title: v.name, allow: "autoplay; encrypted-media; picture-in-picture; fullscreen",
+  const frame = el("iframe", {title: v.name, allow: "autoplay; encrypted-media; fullscreen",
     referrerPolicy: "strict-origin-when-cross-origin", allowFullscreen: true,
     src: `https://www.youtube-nocookie.com/embed/${key}?autoplay=1&playsinline=1&rel=0&hl=fr&cc_lang_pref=fr`});
   stage.replaceChildren(el("div", {className: "player"}, frame), el("a", {className: "mut ext", target: "_blank", rel: "noreferrer",
@@ -2416,6 +2424,8 @@ $("#filter").oninput = e => {
   for (const l of $("#providers").children) l.hidden = !l.textContent.toLowerCase().includes(e.target.value.toLowerCase());
 };
 function open_(name) {
+  stopVideos();
+  stopMusic();
   const swap = () => {
     tab = name;
     document.querySelectorAll("nav button").forEach(x => x.setAttribute("aria-current", x.dataset.tab === name ? "page" : "false"));
@@ -2458,8 +2468,27 @@ setInterval(() => {
   refresh().catch(() => {});
 }, 2000);
 document.addEventListener("visibilitychange", () => {
+  if (document.hidden) { stopVideos(); stopMusic(); }
   if (document.hidden || $("#app").hidden) return;
   refresh().catch(() => {});
   if (tab === "tv") loadTv();
   if (tab === "home" && Date.now() - homeTime > 30 * 60000) loadHome();
 });
+
+/* apparence : choix propre à cet appareil, « auto » suit le téléphone */
+function setLook(value) {
+  const root = document.documentElement;
+  if (value === "light" || value === "dark") root.dataset.look = value; else delete root.dataset.look;
+  document.querySelectorAll('meta[name="theme-color"]').forEach(m => {
+    const own = m.media.includes("light") ? "#f3f5f9" : "#0e1624";
+    m.content = value === "light" ? "#f3f5f9" : value === "dark" ? "#0e1624" : own;
+  });
+}
+let look = "auto";
+try { look = localStorage.getItem("pn_look") || "auto"; } catch (e) { /* facultatif */ }
+setLook(look);
+$("#look").value = ["light", "dark"].includes(look) ? look : "auto";
+$("#look").onchange = e => {
+  setLook(e.target.value);
+  try { localStorage.setItem("pn_look", e.target.value); } catch (err) { /* facultatif */ }
+};

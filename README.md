@@ -29,6 +29,7 @@ téléchargés chaque semaine, pour un usage personnel uniquement. Information c
 - **Émissions** : version au choix (Cauchemar en cuisine France, États-Unis ou Royaume-Uni), épisodes diffusés avec la plateforme de replay, prochains passages à la télé.
 - **Extraits** : sur chaque film, série ou émission, les extraits YouTube (dans l'application avec une clé YouTube, sinon sur YouTube).
 - **Connexions et clés** : tous les services au même endroit, avec un test par service, « Tout tester » et « Synchroniser maintenant ».
+- **Apparence** : clair, sombre ou comme le téléphone.
 - **Actus liées** : filtre films ou séries, lien vers la fiche citée, et articles du titre dans chaque fiche.
 - **Sauvegarde automatique** chaque semaine dans `/data/sauvegardes` (quatre gardées) et contrôle de santé du conteneur.
 - **Recherche par thème** (Découvrir, Chercher) : dinosaures, voyage dans le temps, absurde, zombies… ou tout autre mot, pour les films et les séries ; le thème peut devenir une catégorie.
