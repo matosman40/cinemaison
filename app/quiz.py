@@ -1,4 +1,5 @@
 """Quiz en famille sur les films, séries et émissions les plus connus."""
+import contextvars
 import random
 import re
 from concurrent.futures import ThreadPoolExecutor
@@ -7,7 +8,7 @@ import core
 import music
 import tv
 
-MODES = ("mix", "rebus", "music", "image", "cast", "story", "tv")
+MODES = ("mix", "video", "rebus", "music", "image", "cast", "story", "tv")
 
 # rébus : (emojis, titre, pour toute la famille)
 FILMS = [("🦁👑", "Le Roi lion", 1), ("❄️👸⛄", "La Reine des neiges", 1), ("🚢🧊💔", "Titanic", 1),
@@ -70,6 +71,9 @@ TUNES = [("Star Wars", 0, "williams", "star wars main title john williams", 1),
          ("La Casa de Papel", 1, "krull", "my life is going on cecilia krull", 0),
          ("Les Simpson", 1, "elfman", "the simpsons main title danny elfman", 1)]
 
+# niveau : nombre de propositions, pages TMDB (films, séries) classées par nombre de votes
+LEVELS = {"easy": (3, (1, 2), (1, 2)), "normal": (4, (1, 6), (1, 3)), "hard": (6, (4, 15), (3, 8))}
+_level = contextvars.ContextVar("level", default="normal")
 _posters = {}
 
 
@@ -90,8 +94,9 @@ def poster(kind, title):
 
 
 def choices(answer, others):
-    """Quatre propositions mélangées, et la place de la bonne."""
-    wrong = random.sample([o for o in dict.fromkeys(others) if o != answer], 3)
+    """Les propositions mélangées (3, 4 ou 6 selon le niveau), et la place de la bonne."""
+    pool = [o for o in dict.fromkeys(others) if o != answer]
+    wrong = random.sample(pool, min(LEVELS[_level.get()][0] - 1, len(pool)))
     out = wrong + [answer]
     random.shuffle(out)
     return {"choices": out, "answer": out.index(answer)}
@@ -114,17 +119,17 @@ def music_question(entry):
                     else "De quel film vient cette musique ?", "audio": t["previewUrl"],
                     "detail": f"{t.get('trackName', '')}, {t.get('artistName', '')}",
                     "title": title, "kind": "tv" if series else "movie",
-                    **choices(title, [x[0] for x in TUNES if x[1] == series])}
+                    **choices(title, [x[0] for x in TUNES if x[1] == series] + ([x[1] for x in SERIES] if series else []))}
     return None
 
 
-def famous(family):
+def famous(family, level="normal"):
     """Les films et séries les plus notés sur TMDB, donc les plus connus."""
     cfg = core.config()
     out = {"movie": [], "tv": []}
-    for kind, pages in (("movie", 6), ("tv", 3)):
+    for kind, (first, last) in zip(("movie", "tv"), LEVELS[level][1:]):
         extra = {"with_genres": "16|10751"} if family else {}
-        for page in random.sample(range(1, pages + 1), 2):
+        for page in random.sample(range(first, last + 1), 2):
             found = core.tmdb(cfg, f"/discover/{kind}", language="fr-FR", sort_by="vote_count.desc",
                               include_adult="false", page=page, **extra).get("results", [])
             out[kind] += [{"id": x["id"], "kind": kind, "title": x.get("title") or x.get("name", ""),
@@ -150,6 +155,21 @@ def image_question(x, pool):
         return None
     return {"type": "image", "prompt": f"De quel{'le' if x['kind'] == 'tv' else ''} {word(x['kind'])} vient cette image ?",
             "image": "https://image.tmdb.org/t/p/w780" + path, **reveal(x), **choices(x["title"], [p["title"] for p in pool])}
+
+
+def video_question(x, pool):
+    """Un extrait YouTube référencé par TMDB : une scène de préférence, sinon la bande-annonce."""
+    found = core.tmdb(core.config(), f"/{x['kind']}/{x['id']}/videos", language="fr-FR",
+                      include_video_language="fr,en").get("results", [])
+    starts = {"Clip": 3, "Teaser": 3, "Trailer": 20}        # une bande-annonce commence souvent par le studio
+    good = [v for v in found if v.get("site") == "YouTube" and v.get("type") in starts and v.get("key")]
+    if not good:
+        return None
+    random.shuffle(good)
+    good.sort(key=lambda v: (v["type"] != "Clip", v.get("iso_639_1") != "fr"))
+    return {"type": "video", "prompt": f"De quel{'le' if x['kind'] == 'tv' else ''} {word(x['kind'])} vient cet extrait ?",
+            "videos": [{"key": v["key"], "start": starts[v["type"]]} for v in good[:3]],
+            **reveal(x), **choices(x["title"], [p["title"] for p in pool])}
 
 
 def cast_question(x, pool):
@@ -184,17 +204,37 @@ def safely(job):
         return None
 
 
-def build(mode="mix", count=10, family=False):
+def build(mode="mix", count=10, family=False, level="normal", players=1):
+    """La partie : un niveau fixe, ou « progressive » (de facile à difficile, tour après tour)."""
+    count = max(3, min(int(count), 60))
+    if level != "progressive":
+        return {"questions": draw(mode, count, family, level, set())}
+    players = max(1, min(int(players), 6))
+    rounds = max(1, count // players)
+    steps = [r * 3 // rounds for r in range(rounds)]            # le même niveau pour tous les joueurs d'un tour
+    out, seen = [], set()
+    for step, name in enumerate(LEVELS):
+        if step in steps:
+            try:
+                out += draw(mode, steps.count(step) * players, family, name, seen)
+            except RuntimeError:
+                if not out and step == steps[-1]:
+                    raise
+    return {"questions": out}
+
+
+def draw(mode, count, family, level, seen):
     """Des questions prêtes à jouer ; celles qui échouent sont remplacées."""
     if mode not in MODES:
         raise RuntimeError("Jeu inconnu.")
+    level = level if level in LEVELS else "normal"
+    _level.set(level)
     cfg = core.config()
-    count = max(3, min(int(count), 40))
     keep = lambda rows: [r for r in rows if r[-1] or not family]
-    kinds = [mode] if mode != "mix" else ["rebus", "music"] + (["image", "cast", "story"] if cfg["tmdb_key"] else []) + ["tv"]
-    if not cfg["tmdb_key"] and mode in ("image", "cast", "story"):
+    kinds = [mode] if mode != "mix" else ["rebus", "music"] + (["video", "image", "cast", "story"] if cfg["tmdb_key"] else []) + ["tv"]
+    if not cfg["tmdb_key"] and mode in ("video", "image", "cast", "story"):
         raise RuntimeError("Ce jeu a besoin de la clé TMDB (Réglages > Connexions et clés).")
-    pools = famous(family) if {"image", "cast", "story"} & set(kinds) else {"movie": [], "tv": []}
+    pools = famous(family, level) if {"video", "image", "cast", "story"} & set(kinds) else {"movie": [], "tv": []}
     stock = {}
     films, series, shows = keep(FILMS), keep(SERIES), keep(SHOWS)
     stock["rebus"] = ([lambda e=e: rebus(e, FILMS, "movie", "film") for e in films]
@@ -202,11 +242,11 @@ def build(mode="mix", count=10, family=False):
     stock["tv"] = [lambda e=e: rebus(e, SHOWS, "show", "émission") for e in shows]
     stock["music"] = [lambda e=e: music_question(e) for e in keep(TUNES)]
     every = pools["movie"] + pools["tv"]
-    for name, make in (("image", image_question), ("cast", cast_question), ("story", story_question)):
+    for name, make in (("video", video_question), ("image", image_question), ("cast", cast_question), ("story", story_question)):
         stock[name] = [lambda x=x, make=make: make(x, pools[x["kind"]]) for x in every]
     for jobs in stock.values():
         random.shuffle(jobs)
-    out, seen = [], set()
+    out = []
     with ThreadPoolExecutor(6) as pool:
         while len(out) < count and any(stock[k] for k in kinds):
             batch = []
@@ -215,14 +255,15 @@ def build(mode="mix", count=10, family=False):
                 if not stock[kind]:
                     kind = next(k for k in kinds if stock[k])
                 batch.append(stock[kind].pop())
-            for q in pool.map(safely, batch):
+            contexts = [contextvars.copy_context() for _ in batch]
+            for q in pool.map(lambda c, job: c.run(safely, job), contexts, batch):
                 if q and q["title"] not in seen:
                     seen.add(q["title"])
-                    out.append(q)
+                    out.append({**q, "level": level})
         for q in out:
             if q["type"] in ("rebus", "music") and q["kind"] != "show":
                 q.update(safely(lambda q=q: poster(q["kind"], q["title"])) or {})
     if not out:
         raise RuntimeError("Aucune question disponible pour le moment (Apple ou TMDB ne répond pas).")
     random.shuffle(out)
-    return {"questions": out}
+    return out

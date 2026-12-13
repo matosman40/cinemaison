@@ -386,7 +386,8 @@ class Handler(BaseHTTPRequestHandler):
                 key = f"releases:{q.get('period', 'week')}:{q.get('source', 'tendances')}"
                 self.reply(200, cache.get(key, 900, lambda: discover.releases(q)))
             elif url.path == "/api/quiz":
-                self.reply(200, quiz.build(q.get("mode", "mix"), q.get("count", 10), q.get("family") == "1"))
+                self.reply(200, quiz.build(q.get("mode", "mix"), q.get("count", 10), q.get("family") == "1",
+                                           q.get("level", "normal"), q.get("players", 1)))
             elif url.path == "/api/show":
                 self.reply(200, shows.sheet(q.get("name", ""), q.get("version", "FR"), q.get("season", "0")))
             elif url.path == "/api/wiki":

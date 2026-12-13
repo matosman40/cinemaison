@@ -754,6 +754,10 @@ def main():
                                  "backdrop_path": "/b.jpg", "poster_path": "/p.jpg"} for i in range(8)]}
         if path.endswith("/images"):
             return {"backdrops": [{"file_path": "/s.jpg"}]}
+        if path.endswith("/videos"):
+            return {"results": [{"site": "YouTube", "type": "Trailer", "key": "abc", "iso_639_1": "fr"},
+                                {"site": "YouTube", "type": "Clip", "key": "def", "iso_639_1": "en"},
+                                {"site": "Vimeo", "type": "Clip", "key": "non"}]}
         if path.endswith("/credits"):
             return {"cast": [{"name": n} for n in ("A", "B", "C")]}
         return {"results": []}
@@ -767,6 +771,15 @@ def main():
             got = quiz.build(mode, 6)["questions"]
             assert len(got) == 6 and (mode == "mix" or {x["type"] for x in got} == {"rebus" if mode == "tv" else mode}), (mode, got)
             assert all(x["choices"][x["answer"]] == x["title"] and len(set(x["choices"])) == 4 for x in got), got
+        for level, size in (("easy", 3), ("normal", 4), ("hard", 6)):
+            for mode in quiz.MODES:
+                got = quiz.build(mode, 6, level=level)["questions"]
+                assert len(got) == 6 and all(len(set(x["choices"])) == size == len(x["choices"]) for x in got), (level, mode, got)
+        got = quiz.build("rebus", 10, level="progressive", players=2)["questions"]
+        assert [x["level"] for x in got] == ["easy"] * 4 + ["normal"] * 4 + ["hard"] * 2, got
+        assert len({x["title"] for x in got}) == 10 and len(got[-1]["choices"]) == 6
+        clips = quiz.build("video", 3)["questions"][0]["videos"]
+        assert [(v["key"], v["start"]) for v in clips] == [("def", 3), ("abc", 20)], clips
     finally:
         core.tmdb, music.apple = real_tmdb, real_apple
         core.save_config({"tmdb_key": old_tmdb_key})
