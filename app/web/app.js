@@ -366,6 +366,14 @@ const logoChip = p => el("span", {className: "brand"}, picture(p.logo, "", ""), 
 function offerGroup(label, list) {
   return list.length ? el("div", {}, el("h4", {textContent: label}), el("div", {className: "brands"}, ...list.map(logoChip))) : "";
 }
+// les offres payantes et les autres abonnements restent repliés
+function moreOffers(p) {
+  const groups = [["Autres abonnements", p.other], ["Location", p.rent], ["Achat", p.buy]].filter(g => g[1].length);
+  if (!groups.length) return "";
+  const count = new Set(groups.flatMap(g => g[1].map(x => x.name))).size;
+  return el("details", {className: "offers"}, el("summary", {textContent: "Autres offres (" + pl(count, "plateforme") + ")"}),
+    ...groups.map(g => offerGroup(...g)));
+}
 function face(p, sub) {
   const b = el("button", {type: "button", className: "actor"},
     el("span", {className: "face"}, picture(p.photo, "", p.name.split(" ").map(w => w[0]).slice(0, 2).join(""))),
@@ -533,8 +541,9 @@ async function openWhere(r) {
     f?.tagline ? el("p", {className: "tagline", textContent: f.tagline}) : "",
     el("p", {textContent: f?.summary || r.summary || "Pas de résumé disponible."}),
     section("Où regarder", offerGroup("Inclus dans tes abonnements", p.included), offerGroup("Gratuit ou avec publicité", p.free),
-      offerGroup("Autres abonnements", p.other), offerGroup("Location", p.rent), offerGroup("Achat", p.buy),
-      nothing ? el("p", {textContent: "Aucune offre référencée pour le moment."}) : "",
+      nothing ? el("p", {textContent: "Aucune offre référencée pour le moment."})
+        : !p.included.length && !p.free.length ? el("p", {textContent: "Pas inclus dans tes abonnements."}) : "",
+      moreOffers(p),
       r.type === "tv" ? el("p", {className: "mut", textContent: "Pour une série, l'offre peut varier selon la saison."}) : ""),
     slot,
     tube, wikiBox,
