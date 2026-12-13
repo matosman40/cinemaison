@@ -19,8 +19,8 @@ def _month():
     return time.strftime("%Y-%m")
 
 
-def record(rows, asked):
-    """Une partie terminée : rows = les joueurs, avec leur nom, score, rang et bonnes réponses."""
+def record(rows):
+    """Une partie terminée : rows = les joueurs, avec leur nom, score, rang, bonnes réponses et questions vues."""
     now, month = time.time(), _month()
     with core.file_lock:
         data = _load()
@@ -31,7 +31,7 @@ def record(rows, asked):
             p["games"] += 1
             p["wins"] += int(len(rows) > 1 and row["rank"] == 1)      # seul, on ne gagne contre personne
             p["good"] += row["good"]
-            p["asked"] += asked
+            p["asked"] += row["asked"]
             p["best"] = max(p["best"], row["score"])
             p["months"][month] = p["months"].get(month, 0) + row["score"]
             p["months"] = dict(sorted(p["months"].items())[-12:])

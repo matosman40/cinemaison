@@ -60,6 +60,13 @@ async function load() {
   try { session = await call("/api/studio/session"); } catch (e) { return show(note("Serveur injoignable."), button("Réessayer", "wide", load)); }
   if (!session.logged) return home();
   if (location.hash === "#classement") return ranking();
+  const asked = location.hash.match(/^#partie=(\d+)$/);          // partie créée depuis l'accueil
+  if (asked) {
+    history.replaceState(null, "", location.pathname);
+    settings = {...BASE, ...session.settings};
+    for (const key of ["decades", "countries", "worlds"]) settings[key] = [...settings[key]];
+    return open(asked[1]);
+  }
   settings = {...BASE, ...session.settings};
   for (const key of ["decades", "countries", "worlds"]) settings[key] = [...settings[key]];
   setup();
@@ -311,7 +318,8 @@ function lobby(d) {
       el("div", {}, el("p", {textContent: d.public ? "Scannez, où que vous soyez, ou ouvrez" : "Scannez, sur le même Wi-Fi, ou ouvrez"}),
         el("p", {className: "hostUrl", textContent: `${url.replace(/^https?:\/\//, "").split("?")[0]}`}),
         el("p", {className: "hostCode", textContent: d.code}), d.public ? invite : "")),
-    d.problem ? note(d.problem) : "", list, el("p", {className: "studioStatus mut center"}), bar);
+    d.problem ? note(d.problem) : "",
+    d.wanted ? note(`${d.total} questions trouvées sur ${d.wanted} demandées avec ces réglages.`) : "", list, el("p", {className: "studioStatus mut center"}), bar);
   let joined = 0;
   return now => {
     if (now.players.length > joined) FX.play("tap");
@@ -335,6 +343,7 @@ function head(d) {
 }
 function question(d) {
   const q = d.question, pad = answerPad(q);
+  if (q.ask === "year") pad.node.replaceChildren(note(`Réglez l'année sur votre téléphone, entre ${q.min} et ${q.max}.`));
   const clock = el("div", {className: "quizClock", hidden: true}, el("i"), el("span"));
   const chips = el("div", {className: "quizPlayers"}), buzzed = el("p", {className: "quizBuzzed"});
   const status = el("p", {className: "studioStatus mut center"});
@@ -414,10 +423,19 @@ function end(d) {
     const [red, blue] = d.teams;
     title = red.score === blue.score ? "Égalité entre les équipes !" : `Les ${(red.score > blue.score ? red : blue).name} gagnent !`;
   }
+  const rematch = button("🔁 Revanche, mêmes joueurs", "wide pri", async () => {
+    rematch.disabled = true;
+    rematch.textContent = "Préparation des questions…";
+    FX.unlock();
+    await send("again");
+    rematch.disabled = false;
+    rematch.textContent = "🔁 Revanche, mêmes joueurs";
+  });
   show(el("p", {className: "quizWait", textContent: "🏆"}), el("p", {className: "quizScore", textContent: title}),
     d.teams ? teamBoard(d.teams) : "", board(d.players),
     el("h4", {textContent: "Classement général"}), board(d.general.map(r => ({name: r.name, rank: r.rank, score: r.points}))),
-    el("div", {className: "studioBar"}, button("Nouvelle partie", "wide pri", async () => { await send("close"); leave(); })));
+    el("div", {className: "studioBar"}, rematch, el("p", {className: "studioStatus mut center"}),
+      el("div", {className: "studioTools"}, button("Changer les réglages", "", async () => { await send("close"); leave(); }))));
   FX.play("win");
   FX.confetti(150);
 }

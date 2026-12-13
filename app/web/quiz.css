@@ -2,7 +2,8 @@
 dialog.quizMode{height:100dvh;max-height:100dvh;border-radius:0;padding-top:env(safe-area-inset-top);
   background:radial-gradient(120% 45% at 50% 0,color-mix(in srgb,#7c5cff 22%,transparent),transparent),var(--surface)}
 .quizMode .center{text-align:center}
-.quizFoot{position:sticky;bottom:0;margin:12px -20px 0;padding:6px 20px;background:var(--surface);z-index:3}
+/* collé tout en bas : le décalage rattrape la marge basse de la fenêtre, sinon le contenu dépasse dessous */
+.quizFoot{position:sticky;bottom:calc(-24px - env(safe-area-inset-bottom));margin:12px -20px 0;padding:8px 20px calc(env(safe-area-inset-bottom) + 14px);background:var(--surface);z-index:3}
 .quizFoot.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .quizWait{font-size:64px;text-align:center;margin:24px 0 8px;animation:bob 1.6s ease-in-out infinite}
 
@@ -165,19 +166,6 @@ dialog.quizMode{height:100dvh;max-height:100dvh;border-radius:0;padding-top:env(
 .hostQr{width:min(62vw,300px);height:auto;border-radius:16px;image-rendering:pixelated}
 .hostUrl{font-weight:700;font-size:18px;margin:4px 0}
 .hostCode{font-family:var(--display),system-ui,sans-serif;font-size:56px;font-weight:750;letter-spacing:.12em;margin:0;color:var(--accent)}
-@media (min-width:900px){
-  dialog.quizMode.hosting{max-width:100%}
-  dialog.hosting #sheetBody{max-width:1100px;margin:0 auto}
-  dialog.hosting #sheetBody .quizPrompt{font-size:30px;text-align:center;margin:8px 0}
-  dialog.hosting .answers{grid-template-columns:1fr 1fr}
-  dialog.hosting .answers .answer{min-height:72px;font-size:22px}
-  dialog.hosting .quizClip,dialog.hosting .quizShot,dialog.hosting .quizPeople{width:100%;max-width:min(100%,58vh);margin-inline:auto}
-  dialog.hosting .quizShot.tiled{max-width:30vh}
-  dialog.hosting .quizFoot{position:static}
-  dialog.hosting .quizTools button{min-height:34px}
-  dialog.hosting .quizEmoji{font-size:96px}
-  dialog.hosting .quizText.puzzle{font-size:30px}
-}
 
 .quizPlayers.big .chipPlayer{min-height:40px;padding:6px 14px;border-radius:99px;background:var(--raised);font-size:17px;font-weight:700}
 .playMedia{display:grid;gap:8px;margin-bottom:8px}

@@ -297,6 +297,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, room.studio_view(out))
         if path == "/api/studio/profile":
             return self.reply(200, quiz_scores.edit(body))
+        if path == "/api/studio/again":
+            room.studio_room(body.get("code"))
+            return self.reply(200, room.studio_view(room.again(body)))
         actions = {"/api/studio/next": room.advance, "/api/studio/pause": room.pause,
                    "/api/studio/accept": room.accept, "/api/studio/kick": room.kick}
         if path not in actions and path != "/api/studio/close":
@@ -760,7 +763,7 @@ PLAYER_GET = ("/api/play/peek", "/api/play/state", "/api/play/media",
               "/api/studio/ranking")
 PLAYER_POST = ("/api/play/join", "/api/play/answer", "/api/play/buzz", "/api/play/joker", "/api/play/choices",
                "/api/studio/login", "/api/studio/logout", "/api/studio/room", "/api/studio/next", "/api/studio/pause",
-               "/api/studio/accept", "/api/studio/kick", "/api/studio/close", "/api/studio/profile")
+               "/api/studio/accept", "/api/studio/kick", "/api/studio/close", "/api/studio/profile", "/api/studio/again")
 
 
 class PlayHandler(Handler):

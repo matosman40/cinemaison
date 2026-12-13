@@ -11,6 +11,10 @@ ALIASES = {
     "La Guerre des étoiles": ["Star Wars"], "Les Dents de la mer": ["Jaws"], "La Reine des neiges": ["Frozen"],
     "E.T., l'extra-terrestre": ["E.T.", "ET"],
     "Retour vers le futur": ["Back to the Future"], "Le Roi lion": ["The Lion King"], "Zootopie": ["Zootopia"],
+    "Mon voisin Totoro": ["Totoro"], "Le Voyage de Chihiro": ["Chihiro", "Spirited Away"], "Ponyo sur la falaise": ["Ponyo"],
+    "Kiki la petite sorcière": ["Kiki"], "Princesse Mononoké": ["Mononoké"], "Détective Conan": ["Conan"],
+    "Olive et Tom": ["Captain Tsubasa"], "L'Attaque des Titans": ["Attack on Titan", "Shingeki no Kyojin"],
+    "Dragon Ball": ["Dragon Ball Z", "DBZ"], "My Hero Academia": ["MHA"], "Demon Slayer": ["Kimetsu no Yaiba"],
 }
 
 

@@ -82,6 +82,7 @@ function join(message = "") {
         localStorage.setItem("pn_play", JSON.stringify(me));
         localStorage.setItem("pn_play_name", name.value.trim());
       } catch (x) { /* voir plus haut */ }
+      stayAwake();
       poll();
     } catch (err) { form.querySelector(".playNote").textContent = err.message; }
   };
@@ -129,6 +130,7 @@ function draw(d) {
     return root.replaceChildren(head, el("p", {className: "quizWait", textContent: d.rank === 1 ? "🏆" : "🎉"}),
       el("p", {className: "quizScore", textContent: d.rank === 1 ? "Tu as gagné !" : `Tu finis ${d.rank}e`}),
       d.teams ? teamBoard(d.teams) : "", board(d.ranking, d.name),
+      el("p", {className: "playNote", textContent: "Reste sur cette page : la revanche s'affichera ici."}),
       el("h2", {textContent: "Classement général"}),
       board(d.general.map(r => ({name: r.name, rank: r.rank, score: r.points})), d.profile?.name));
   const revealed = d.phase === "reveal";
@@ -199,5 +201,9 @@ async function poll() {
   }
   timer = setTimeout(poll, 700);
 }
-document.addEventListener("visibilitychange", () => { if (!document.hidden && me) poll(); });
-if (me) poll(); else join();
+// l'écran du téléphone reste allumé pendant la partie (en https seulement : le navigateur l'impose)
+async function stayAwake() {
+  try { if (me && !document.hidden) await navigator.wakeLock?.request("screen"); } catch (e) { /* sans effet */ }
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && me) { stayAwake(); poll(); } });
+if (me) { stayAwake(); poll(); } else join();

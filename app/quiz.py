@@ -354,6 +354,15 @@ def build(mode="mix", count=10, family=False, level="normal", players=1, final=F
             except RuntimeError:
                 if not out and step == steps[-1]:
                     raise
+    for name in ("normal", "easy", "hard"):          # filtres serrés : un autre niveau complète la partie
+        missing = rounds * players - len(out)
+        if missing <= 0:
+            break
+        try:
+            out += draw(mode, missing, family, name, seen, filters)
+        except RuntimeError:
+            if not out:
+                raise
     remember(out)
     if free:
         write_in(out)
@@ -430,7 +439,7 @@ def draw(mode, count, family, level, seen, filters=((), (), ())):
             if q["type"] in ("rebus", "music") and q["kind"] in ("movie", "tv"):
                 q.update(safely(lambda q=q: poster(q["kind"], q["title"])) or {})
     if not out and any(filters):
-        raise RuntimeError("Rien avec ces filtres : élargis les époques, les pays, l'univers ou les thèmes.")
+        raise RuntimeError("Rien avec ces filtres : élargissez les époques, les pays, l'univers ou les thèmes.")
     if not out:
         raise RuntimeError("Il faut au moins six titres dans Plex, et Plex réglé dans les connexions." if modes == ["plex"]
                            else "Aucune question disponible pour le moment (Apple ou TMDB ne répond pas).")

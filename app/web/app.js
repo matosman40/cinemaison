@@ -78,7 +78,7 @@ function card(i) {
 
 function sheet(...nodes) {
   stopVideos();
-  $("#sheet").classList.remove("quizMode", "hosting");
+  $("#sheet").classList.remove("quizMode");
   $("#sheetBody").replaceChildren(...nodes);
   if (!$("#sheet").open) $("#sheet").showModal();
 }

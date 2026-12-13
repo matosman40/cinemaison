@@ -59,6 +59,8 @@ La page `/studio` prépare les parties et sert d'écran (télé, tablette, ordin
 
 - Choisir d'abord un **code organisateur** : Réglages > Connexions et clés > Studio Quiz. Sans ce code, le Studio est fermé. Il n'ouvre rien d'autre dans l'application.
 - Plusieurs thèmes mélangés, préréglages, temps de réponse, enchaînement automatique, pause, reprise d'une partie depuis un autre appareil.
+- « Chacun son téléphone » depuis l'accueil ouvre cet écran : il n'y a qu'un seul écran de partie.
+- **Revanche** en fin de partie : mêmes joueurs et mêmes réglages, les téléphones suivent sans ressaisir de code. Un joueur dont le téléphone ne répond plus peut revenir avec le même prénom et retrouve ses points.
 - **Adresse fixe** (facultatif, compte Cloudflare gratuit) : ouvrir une fois « Workers & Pages » sur dash.cloudflare.com, créer un jeton API personnalisé avec les droits de compte « Workers Scripts : Modifier » et « Account Settings : Lire », puis le coller au même endroit. CinéMaison installe un relais `https://cinemaison.<compte>.workers.dev` et le met à jour quand l'adresse du tunnel change.
 
 ## Ne rien rater

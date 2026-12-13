@@ -14,10 +14,10 @@ const quiz = {mode: "mix", players: 1, each: 10, family: false, timer: false, le
   multi: false, answers: "both", decades: [], countries: [], worlds: [], survival: false, teams: false, buzzer: false, sound: !/iPhone|iPad|Android/.test(navigator.userAgent)};
 try { Object.assign(quiz, JSON.parse(localStorage.getItem("pn_quiz_set")) || {}); } catch (e) { /* réglages par défaut */ }
 const saveSettings = () => { try { localStorage.setItem("pn_quiz_set", JSON.stringify(quiz)); } catch (e) { /* non mémorisé */ } };
-let quizTicket = 0, quizClock = 0, quizTube = null, host = null;
+let quizTicket = 0, quizClock = 0, quizTube = null;
 
 function stopClip() { clearTimeout(quizTube?.timer); quizTube?.stage.replaceChildren(); quizTube = null; }
-function stopQuiz() { quizTicket++; clearInterval(quizClock); stopClip(); stopHost(); }
+function stopQuiz() { quizTicket++; clearInterval(quizClock); stopClip(); }
 $("#sheet").addEventListener("close", stopQuiz);
 $("#quizBtn").onclick = () => quizSetup();
 $("#studioBtn").onclick = () => location.assign("/studio");
@@ -34,7 +34,6 @@ addEventListener("message", e => {
 function quizSheet(...nodes) {
   sheet(...nodes);
   $("#sheet").classList.add("quizMode");
-  $("#sheet").classList.toggle("hosting", !!host);
   $("#sheet").scrollTop = 0;
 }
 const quizTitle = text => el("h2", {className: "showHead", textContent: text});
@@ -99,7 +98,7 @@ function rankCard() {
 }
 function bestScore(value) {
   const key = quiz.survival ? "pn_quiz_survie" + (quiz.family ? "f" : "") :
-    `pn_points_${quiz.mode}_${quiz.level}_${quiz.each}${quiz.family ? "f" : ""}${quiz.timer ? "t" : ""}`;
+    `pn_points_${quiz.mode}_${quiz.level}_${quiz.each}_${quiz.answers}${quiz.family ? "f" : ""}${quiz.timer ? "t" : ""}`;
   try {
     const old = +localStorage.getItem(key) || 0;
     if (value !== undefined && value > old) localStorage.setItem(key, value);
@@ -425,191 +424,19 @@ function quizEnd({list, scores, hits, found, best, lives}) {
   }
 }
 
-/* ---------- avec les téléphones : cet écran montre les questions ---------- */
-function stopHost() {
-  if (!host) return;
-  clearTimeout(host.timer);
-  api("/api/room/close", {code: host.code}).catch(() => {});
-  host = null;
-}
+/* ---------- avec les téléphones : la partie se joue sur l'écran du Studio ---------- */
 async function hostStart() {
   FX.unlock();
   stopQuiz();
   const ticket = quizTicket;
   waiting();
-  let d;
   try {
-    d = await api("/api/room", {mode: quiz.mode, each: quiz.each, family: quiz.family, level: quiz.level, timer: quiz.timer,
-      teams: quiz.teams, buzzer: quiz.buzzer, final: quiz.final, answers: quiz.answers, decades: quiz.decades, countries: quiz.countries, worlds: quiz.worlds});
+    const d = await api("/api/studio/room", {modes: [quiz.mode], each: quiz.each, level: quiz.level, family: quiz.family,
+      seconds: quiz.timer ? 0 : -1, reveal: 0, answers: quiz.answers, decades: quiz.decades, countries: quiz.countries,
+      worlds: quiz.worlds, teams: quiz.teams, buzzer: quiz.buzzer, final: quiz.final});
+    if (ticket === quizTicket && $("#sheet").open) location.assign("/studio#partie=" + d.code);
+    else api("/api/studio/close", {code: d.code}).catch(() => {});
   } catch (e) {
     if (ticket === quizTicket) failed(e.message);
-    return;
   }
-  if (ticket !== quizTicket || !$("#sheet").open) return api("/api/room/close", {code: d.code});
-  host = {code: d.code, version: -1, shown: "", timer: 0, previous: null};
-  hostShow(d);
-  hostPoll();
-}
-function hostPoll() {
-  const game = host;
-  if (!game) return;
-  clearTimeout(game.timer);
-  game.timer = setTimeout(async () => {
-    try {
-      const d = await api("/api/room?code=" + game.code);
-      if (host === game) hostShow(d);
-    } catch (e) {
-      if (host !== game) return;
-      toast(e.message);
-      if (e.message === "Cette partie est terminée.") return quizSetup();
-    }
-    if (host === game) hostPoll();
-  }, 700);
-}
-const hostNext = d => guard(async () => {
-  const game = host, next = await api("/api/room/next", {code: d.code, phase: d.phase, n: d.n});
-  if (game && host === game) hostShow(next);
-});
-function hostShow(d) {
-  if (d.version < host.version) return;           // réponse arrivée en retard
-  host.version = d.version;
-  const key = d.phase + d.n;
-  if (key !== host.shown) {
-    const was = host.shown;
-    host.shown = key;
-    if (d.phase === "lobby") hostLobby(d);
-    else if (d.phase === "question") hostQuestion(d);
-    else if (d.phase === "reveal") {
-      if (was !== "question" + d.n) hostQuestion(d);
-      hostReveal(d);
-    } else hostEnd(d);
-  }
-  host.update?.(d);
-}
-const teamName = i => ["🔴", "🔵"][i] ?? "";
-function hostLobby(d) {
-  // avec un tunnel Cloudflare, le QR code mène à l'adresse publique, valable partout
-  const base = d.public || location.origin;
-  const url = `${base}/jouer?code=${d.code}`;
-  const qr = qrcode(0, "M");
-  qr.addData(url);
-  qr.make();
-  const list = el("div", {className: "quizPlayers big"});
-  const go = button("Lancer la partie", "wide pri", async () => {
-    go.disabled = true;
-    await FX.countdown();
-    hostNext(d)();
-  });
-  quizSheet(quizTitle("Rejoignez la partie"),
-    el("div", {className: "hostJoin"},
-      el("img", {className: "hostQr", src: qr.createDataURL(8, 16), alt: "QR code de la partie"}),
-      el("div", {}, el("p", {textContent: d.public ? "Scannez avec votre téléphone, où que vous soyez, ou ouvrez"
-          : "Scannez avec votre téléphone, sur le même Wi-Fi, ou ouvrez"}),
-        el("p", {className: "hostUrl", textContent: `${base.replace(/^https?:\/\//, "")}/jouer`}),
-        el("p", {className: "hostCode", textContent: d.code}),
-        d.public ? button("Copier l'invitation", "", guard(async () => {
-          if (navigator.share) return navigator.share({title: "Quiz", url}).catch(() => {});
-          await navigator.clipboard.writeText(url);
-          toast("Lien copié : envoyez-le aux joueurs.");
-        })) : "")),
-    d.problem ? el("p", {className: "mut small center", textContent: d.problem}) : "",
-    list, el("div", {className: "quizFoot"}, go));
-  let joined = 0;
-  host.update = now => {
-    if (now.players.length > joined) FX.play("tap");
-    joined = now.players.length;
-    list.replaceChildren(...now.players.map(p => button(`${teamName(p.team)} ${p.junior ? "🧒 " : ""}${p.name} ✕`.trim(), "chipPlayer",
-      guard(async () => hostShow(await api("/api/room/kick", {code: d.code, name: p.name}))))));
-    go.disabled = !now.players.length;
-    go.textContent = now.players.length ? `Lancer la partie (${pl(now.players.length, "joueur")})` : "En attente des joueurs…";
-  };
-}
-function hostQuestion(d) {
-  stopMusic();
-  stopClip();
-  const q = d.question, media = quizMedia(q), pad = answerPad(q);
-  const clock = el("div", {className: "quizClock", hidden: true}, el("i"), el("span"));
-  const chips = el("div", {className: "quizPlayers"}), foot = el("div", {className: "quizFoot"});
-  const buzzed = el("p", {className: "quizBuzzed"});
-  foot.append(button("Afficher la réponse", "wide", hostNext(d)));
-  const result = el("div");
-  quizSheet(el("div", {className: "quizTop"},
-      el("span", {textContent: `Question ${d.n + 1} sur ${d.total} · code ${d.code}`}),
-      el("progress", {max: d.total, value: d.n + 1})),
-    el("div", {className: "quizRow"}, chips, quizBadges(q)),
-    el("h3", {className: "quizPrompt", textContent: q.prompt}),
-    media.node, clock, buzzed, pad.node, result, foot);
-  if (d.phase === "question") announceFinale(q, host.previous);
-  host.previous = q;
-  host.screen = {media, pad, clock, buzzed, result, foot};
-  let holder = "";
-  host.update = now => {
-    if (now.phase !== "question") return;
-    chips.replaceChildren(...now.players.map(p => el("span", {className: p.answered && !p.locked ? "now" : p.locked ? "out" : "",
-      textContent: (p.locked ? "✗ " : p.answered ? "✓ " : "") + teamName(p.team) + " " + p.name})));
-    if (now.buzz !== holder) {
-      holder = now.buzz;
-      // pendant qu'un joueur répond, on coupe le son pour l'entendre
-      if (holder) { player.pause(); FX.play("joker"); FX.burst(holder); }
-    }
-    buzzed.textContent = holder ? `🔔 ${holder} répond` : now.buzzer ? "Au premier qui buzze !" : "";
-    clock.hidden = now.left == null;
-    if (now.left != null) {
-      clock.firstChild.style.width = now.left / now.limit * 100 + "%";
-      clock.lastChild.textContent = now.left + " s";
-      clock.classList.toggle("urgent", now.left <= 5);
-    }
-  };
-  if (d.phase === "question") media.start();
-}
-function hostReveal(d) {
-  const {media, pad, clock, buzzed, result, foot} = host.screen, q = d.question;
-  host.update = null;
-  media.reveal();
-  clock.hidden = true;
-  buzzed.textContent = "";
-  pad.reveal(q.answer, null, d.counts);
-  FX.play(d.players.some(p => p.win) ? "good" : "bad");
-  if (d.players.some(p => p.win)) FX.confetti(50);
-  const last = d.n + 1 >= d.total;
-  result.replaceChildren(
-    el("div", {className: "quizAnswer win"}, q.poster ? picture(q.poster, "", "") : "",
-      el("div", {}, el("p", {className: "verdict", textContent: q.title}), q.detail ? el("p", {className: "mut small", textContent: q.detail}) : "")),
-    ...hostResults(d), reportButton(q));
-  foot.replaceChildren(button(last ? "Voir le classement" : "Question suivante", "wide pri", hostNext(d)));
-  $("#sheet").scrollTo({top: $("#sheet").scrollHeight, behavior: "smooth"});
-}
-// les scores après la question, avec les réponses écrites et de quoi en repêcher une
-function hostResults(d) {
-  const written = d.players.filter(p => p.typed);
-  const accept = name => guard(async () => {
-    const game = host, next = await api("/api/room/accept", {code: d.code, n: d.n, name});
-    if (!game || host !== game || !host.screen) return;
-    host.screen.result.querySelector(".hostResults").replaceWith(hostResults(next)[0]);
-  });
-  return [el("div", {className: "hostResults"},
-    written.length ? el("ul", {className: "typedList"}, ...written.map(p => el("li", {className: p.win ? "ok" : "ko"},
-      el("span", {textContent: `${p.win ? "✓" : "✗"} ${p.name} : ${p.typed}`}),
-      !p.win && !d.buzzer ? button("Compter juste", "", accept(p.name)) : ""))) : "",
-    d.teams ? teamBoard(d.teams) : "", hostBoard(d.players, true))];
-}
-const teamBoard = teams => el("div", {className: "teamBoard"}, ...teams.map(t => el("div", {className: "team" + t.team},
-  el("span", {textContent: `${teamName(t.team)} ${t.name}`}), el("b", {textContent: t.score}))));
-const hostBoard = (players, gains) => el("ol", {className: "quizRank"}, ...players.map(p => el("li", {className: p.rank === 1 ? "first" : ""},
-  el("span", {textContent: `${p.rank}. ${teamName(p.team)} ${p.name}`}), el("b", {textContent: gains && p.gained ? `${p.score} (+${p.gained})` : p.score}))));
-function hostEnd(d) {
-  stopMusic();
-  stopClip();
-  host.update = null;
-  const winners = d.players.filter(p => p.rank === 1).map(p => p.name);
-  let title = winners.length > 1 ? "Égalité : " + winners.join(", ") : `${winners[0]} gagne !`;
-  if (d.teams) {
-    const [red, blue] = d.teams;
-    title = red.score === blue.score ? "Égalité entre les équipes !" : `Les ${(red.score > blue.score ? red : blue).name} gagnent !`;
-  }
-  quizSheet(quizTitle("Classement"), el("p", {className: "quizWait", textContent: "🏆"}),
-    el("p", {className: "quizScore", textContent: title}), d.teams ? teamBoard(d.teams) : "", hostBoard(d.players),
-    el("div", {className: "quizFoot two"}, button("Nouvelle partie", "wide pri", guard(hostStart)), button("Changer de jeu", "wide", quizSetup)));
-  FX.play("win");
-  FX.confetti(150);
 }

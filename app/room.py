@@ -20,6 +20,7 @@ IDLE = 2 * 3600                                          # une partie abandonné
 LIMITS = {"easy": 30, "normal": 20, "hard": 10}          # chrono, en secondes (+10 pour une vidéo ou un casse-tête)
 BUZZ = 10                                                # secondes pour répondre après avoir buzzé
 TEAMS = ("Rouges", "Bleus")
+AWAY = 20                                                # secondes sans nouvelles d'un téléphone
 GONE = "Cette partie est terminée."
 lock = threading.Lock()
 rooms = {}
@@ -122,6 +123,7 @@ def _ask(room, n):
     q = _question(room)
     for p in room["players"].values():
         p.update(pick=None, win=False, gained=0, steal=False, locked=False, hidden=[], hinted=False, listed=False)
+        p["asked"] += 1
         if p["junior"] and not q.get("ask"):
             p["hidden"] = _hidden(q, p)
     _move(room, "question")
@@ -137,9 +139,10 @@ def _miss(room, player):
 
 def _keep(room):
     """La partie est finie : les points rejoignent les profils."""
-    rows = [{**row, "good": p["good"]} for row, p in zip(_ranking(room), sorted(room["players"].values(), key=lambda p: -p["score"]))]
+    rows = [{**row, "good": p["good"], "asked": p["asked"]}
+            for row, p in zip(_ranking(room), sorted(room["players"].values(), key=lambda p: -p["score"]))]
     try:
-        quiz_scores.record(rows, len(room["questions"]))
+        quiz_scores.record(rows)
     except OSError:
         pass                                             # disque plein : la partie se termine quand même
 
@@ -148,7 +151,7 @@ def _step(room):
     """Passe à l'étape suivante : question, réponse, question… puis le classement."""
     if room["phase"] == "lobby":
         if not room["players"]:
-            raise RuntimeError("Attends qu'au moins un joueur ait rejoint la partie.")
+            raise RuntimeError("Attendez qu'au moins un joueur ait rejoint la partie.")
         _ask(room, 0)
     elif room["phase"] == "question":
         _reveal(room)
@@ -229,7 +232,7 @@ def _screen(code, room):
     _tick(room)
     out = {"code": code, "public": room["public"], "problem": room["problem"], "phase": room["phase"], "n": room["n"], "version": room["version"],
            "total": len(room["questions"]), "players": _ranking(room), "teams": _teams(room), "left": _left(room),
-           "next_in": _next_in(room), "paused": bool(room["paused"]), "auto": room["auto"],
+           "next_in": _next_in(room), "paused": bool(room["paused"]), "auto": room["auto"], "wanted": room["wanted"],
            "limit": None, "buzzer": room["buzzer"], "buzz": _holder(room)}
     if room["phase"] in ("question", "reveal"):
         q = dict(_question(room))
@@ -257,15 +260,26 @@ def _number(body, key, low, high):
         return 0
 
 
-def create(body, studio=False):
+def _questions(body):
     modes = body.get("modes") if isinstance(body.get("modes"), list) else str(body.get("mode", "mix"))
-    seconds, auto = _number(body, "seconds", -1, 120), _number(body, "reveal", 0, 60)
     # réponses : propositions, à écrire, ou au choix de chaque joueur
     answers = str(body.get("answers") or ("write" if body.get("free") else "list"))
     questions = quiz.build(modes, body.get("each", 10), bool(body.get("family")),
                            str(body.get("level", "progressive")), final=bool(body.get("final")),
                            free=answers != "list", decades=body.get("decades"),
                            countries=body.get("countries"), worlds=body.get("worlds"))["questions"]
+    return questions, answers
+
+
+def _missing(body, questions):
+    """Des filtres serrés ne donnent pas toujours le nombre demandé : on le dit à l'organisateur."""
+    wanted = max(3, min(_number(body, "each", 0, 60) or 10, 60))
+    return wanted if len(questions) < wanted else 0
+
+
+def create(body, studio=False):
+    seconds, auto = _number(body, "seconds", -1, 120), _number(body, "reveal", 0, 60)
+    questions, answers = _questions(body)
     public, problem = tunnel.status()
     public = relay.address(public) or public            # l'adresse fixe, si le relais est à jour
     digits = 6 if public else 4                          # sur Internet, un code plus long
@@ -280,10 +294,27 @@ def create(body, studio=False):
             code = str(secrets.randbelow(9 * 10 ** (digits - 1)) + 10 ** (digits - 1))
         # sans chrono, un joueur absent bloquerait l'enchaînement automatique
         timer = seconds >= 0 or bool(auto) if studio else bool(body.get("timer")) or bool(auto)
-        room = rooms[code] = {"questions": questions, "timer": timer, "seconds": max(0, seconds), "auto": auto, "studio": studio, "both": answers == "both",
+        room = rooms[code] = {"questions": questions, "timer": timer, "seconds": max(0, seconds), "auto": auto, "studio": studio, "both": answers == "both", "settings": dict(body), "wanted": _missing(body, questions),
                               "paused": 0, "revealed": 0, "teams": bool(body.get("teams")),
                               "buzzer": bool(body.get("buzzer")), "phase": "lobby", "n": 0, "version": 0, "players": {},
                               "touched": now, "started": now, "buzz": None, "buzzed": 0, "public": public, "problem": problem}
+        return _screen(code, room)
+
+
+def again(body):
+    """Revanche : mêmes joueurs, mêmes réglages, nouvelles questions. Les téléphones suivent tout seuls."""
+    code = str(body.get("code"))
+    with lock:
+        settings = _room(code)["settings"]
+    questions, _ = _questions(settings)                  # hors verrou : TMDB et Apple prennent leur temps
+    with lock:
+        room = _room(code)
+        if room["phase"] == "end":
+            room.update(questions=questions, wanted=_missing(settings, questions), n=0, paused=0, buzz=None, touched=time.time())
+            for p in room["players"].values():
+                p.update(score=0, streak=0, good=0, asked=0, half=1, thief=1, pick=None, win=False, gained=0, steal=False,
+                         locked=False, hidden=[], hinted=False, listed=False, before=0)
+            _move(room, "lobby")
         return _screen(code, room)
 
 
@@ -345,17 +376,30 @@ def join(body):
         raise RuntimeError("Écris ton prénom.")
     with lock:
         room = _guess(body.get("code"))
-        if any(p["name"].casefold() == name.casefold() for p in room["players"].values()):
-            raise RuntimeError("Ce prénom est déjà pris.")
+        for old, p in list(room["players"].items()):
+            if p["name"].casefold() == name.casefold():
+                if time.time() - p["seen"] < AWAY:
+                    raise RuntimeError("Ce prénom est déjà pris.")
+                token = secrets.token_urlsafe(12)          # son téléphone ne répond plus : il reprend sa place
+                room["players"][token] = room["players"].pop(old)
+                p["seen"] = time.time()
+                if room["buzz"] == old:
+                    room["buzz"] = token
+                return {"token": token}
         if len(room["players"]) >= MAX_PLAYERS:
             raise RuntimeError("La partie est complète.")
         token = secrets.token_urlsafe(12)
         team = body.get("team") if body.get("team") in (0, 1) else _smaller(room)
         room["players"][token] = {"name": name, "score": 0, "streak": 0, "pick": None, "win": False, "gained": 0,
                                   "junior": bool(body.get("junior")), "remote": bool(body.get("remote")), "team": team if room["teams"] else None,
-                                  "half": 1, "thief": 1, "steal": False, "locked": False, "hidden": [], "hinted": False, "listed": False, "good": 0,
+                                  "half": 1, "thief": 1, "steal": False, "locked": False, "hidden": [], "hinted": False, "listed": False, "good": 0, "asked": 0, "seen": time.time(),
                                   "before": 0}
         room["version"] += 1
+        if room["phase"] in ("question", "reveal"):        # arrivé en cours de route
+            me, q = room["players"][token], _question(room)
+            me["asked"] = 1
+            if me["junior"] and not q.get("ask"):
+                me["hidden"] = _hidden(q, me)
         return {"token": token}
 
 
@@ -371,6 +415,7 @@ def view(code, token):
     """Ce que voit le téléphone d'un joueur."""
     with lock:
         room, me = _player(code, token)
+        me["seen"] = time.time()
         _tick(room)
         ranking = _ranking(room)
         out = {"phase": room["phase"], "n": room["n"], "total": len(room["questions"]), "left": _left(room),

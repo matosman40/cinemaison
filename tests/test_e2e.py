@@ -231,6 +231,33 @@ class Fake(BaseHTTPRequestHandler):
         pass
 
 
+def test_revanche():
+    """Mêmes joueurs, mêmes réglages : les téléphones gardent leur jeton."""
+    import room
+    code = room.create({"modes": ["rebus"], "each": 3, "level": "easy", "reveal": 0, "seconds": -1}, studio=True)["code"]
+    token = room.join({"code": code, "name": "Revanche"})["token"]
+    r = room.rooms[code]
+    try:
+        room.join({"code": code, "name": "revanche"})
+        raise AssertionError("prénom pris par un joueur présent")
+    except RuntimeError:
+        pass
+    r["players"][token]["seen"] -= 60                      # téléphone perdu : le joueur reprend sa place
+    r["players"][token]["score"] = 42
+    token = room.join({"code": code, "name": "revanche"})["token"]
+    assert len(r["players"]) == 1 and r["players"][token]["score"] == 42
+    room.advance({"code": code, "phase": "lobby", "n": 0})
+    late = room.join({"code": code, "name": "Retard", "junior": True})["token"]
+    assert r["players"][late]["asked"] == 1 and r["players"][late]["hidden"], "arrivé en cours de question"
+    room.again({"code": code})
+    assert r["phase"] == "question", "pas de revanche au milieu d'une partie"
+    while r["phase"] != "end":
+        room.advance({"code": code, "phase": r["phase"], "n": r["n"]})
+    assert room.again({"code": code})["phase"] == "lobby"
+    assert room.view(code, token)["phase"] == "lobby" and r["players"][token]["score"] == 0 and len(r["players"]) == 2
+    room.close(code)
+
+
 def main():
     fake = ThreadingHTTPServer(("127.0.0.1", 0), Fake)
     threading.Thread(target=fake.serve_forever, daemon=True).start()
@@ -1076,6 +1103,7 @@ def main():
         assert ok == 200 and cookie.startswith("pn_studio=")
         assert knock("/api/state", Cookie=cookie)[0] == 404, "le Studio n'ouvre rien d'autre"
         mine = studio("/api/studio/room", {"modes": ["tv", "brain"], "each": 4, "level": "normal", "reveal": 5, "seconds": -1}, cookie)[1]
+        assert studio("/api/studio/again", {"code": mine["code"]})[0] == 401, "la revanche demande le code"
         assert "code" in mine, mine
         code = mine["code"]
         assert mine["total"] == 4 and mine["auto"] == 5 and room.rooms[code]["timer"], "l'automatique impose un chrono"
@@ -1351,7 +1379,7 @@ def main():
               "/api/play/peek", "/api/play/buzz", "/api/play/joker", "/api/play/media", "/api/play/choices",
               "/api/studio/session", "/api/studio/room", "/api/studio/media",          # le Studio a son propre code,
               "/api/studio/login", "/api/studio/logout", "/api/studio/next", "/api/studio/pause",    # vérifié plus haut
-              "/api/studio/accept", "/api/studio/kick", "/api/studio/close", "/api/studio/", "/api/studio/code", "/api/studio/ranking", "/api/studio/profile"}  # joueurs du quiz : code et jeton
+              "/api/studio/accept", "/api/studio/kick", "/api/studio/close", "/api/studio/", "/api/studio/code", "/api/studio/ranking", "/api/studio/profile", "/api/studio/again"}  # joueurs du quiz : code et jeton
     for path in routes:
         if path in public:
             continue
@@ -1497,6 +1525,7 @@ def main():
     with open(os.path.join(root, "Dockerfile"), encoding="utf-8") as handle:
         check = [line.strip()[4:] for line in handle if line.startswith("  CMD [")][0]
     assert json.loads(check)[:2] == ["python", "-c"]
+    test_revanche()
     print("Tous les tests passent.")
 
 

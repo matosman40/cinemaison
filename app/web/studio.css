@@ -27,5 +27,12 @@
   .studio .hostCode{font-size:96px}
   .studio .hostQr{width:340px;height:auto}
   .studio .games{grid-template-columns:repeat(4,1fr)}
-  .studio .playMedia{max-width:720px;margin:0 auto 12px}
+  .studio .playMedia{width:min(100%,720px,50vh);margin:0 auto 12px}
+  .studio .answers{grid-template-columns:1fr 1fr}
+  .studio .quizPrompt{text-align:center}
+  .studio .quizShot.tiled{width:min(100%,18vh)}
+  .studio .quizPeople{width:min(100%,56vh);margin-inline:auto}
+  .studio .quizPlayers{justify-content:center}
+  .studio .quizEmoji{font-size:96px}
+  .studio .quizText.puzzle{font-size:30px}
 }
