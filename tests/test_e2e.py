@@ -956,6 +956,14 @@ def main():
         a = room.join({"code": party["code"], "name": "A"})
         assert not room.kick({"code": party["code"], "name": "A"})["players"] and a
         room.close(party["code"])
+        # l'hôte doit savoir pourquoi le jeu à distance ne marche pas
+        import tunnel
+        os.environ.pop("PUBLIC_URL")
+        os.environ.pop("TUNNEL_METRICS", None)
+        assert "non installé" in tunnel.status()[1]
+        for silent in ("http://127.0.0.1:1", door_url):     # personne, puis un service qui n'est pas un tunnel
+            os.environ["TUNNEL_METRICS"] = silent
+            assert tunnel.status() == ("", tunnel.status()[1]) and "Tunnel" in tunnel.status()[1]
     finally:
         door.shutdown()
         door.server_close()
