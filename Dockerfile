@@ -1,5 +1,5 @@
 FROM python:3.12-slim
-LABEL org.opencontainers.image.source="https://github.com/matosman40/plexnettoyeur"
+LABEL org.opencontainers.image.source="https://github.com/matosman40/cinemaison"
 WORKDIR /app
 COPY app/ /app/
 ENV DATA_DIR=/data PORT=8787 TZ=Europe/Paris PYTHONUNBUFFERED=1

@@ -166,12 +166,12 @@ Le dépôt doit être **public** (il ne contient aucun mot de passe ni clé).
 
 1. Attendre que l'onglet **Actions** du dépôt soit au vert (l'image est alors publiée).
 2. CasaOS > **App Store** > « Plus d'apps » / *Add Source*, coller :
-   `https://github.com/matosman40/plexnettoyeur/archive/refs/heads/main.zip`
+   `https://github.com/matosman40/cinemaison/archive/refs/heads/main.zip`
 3. Installer **CinéMaison**, puis l'ouvrir : on choisit le mot de passe à la première ouverture.
 
 Autre méthode : **Installer une application personnalisée > Importer** et coller `docker-compose.yml`.
 
-Si le téléchargement de l'image est refusé : sur GitHub, page du package `plexnettoyeur` >
+Si le téléchargement de l'image est refusé : sur GitHub, page du package `cinemaison` ou `plexnettoyeur` >
 *Package settings* > visibilité **Public**.
 
 ## Tout se règle dans l'application

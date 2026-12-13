@@ -34,7 +34,7 @@ x-casaos:
   author: matosman40
   developer: matosman40
   category: Media
-  icon: https://raw.githubusercontent.com/matosman40/plexnettoyeur/main/app/web/icon.png
+  icon: https://raw.githubusercontent.com/matosman40/cinemaison/main/app/web/icon.png
   index: /
   port_map: "8787"
   scheme: http
