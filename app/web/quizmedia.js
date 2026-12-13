@@ -14,6 +14,8 @@ function mediaNode(media, level, revealed, loud = false) {
         cell.style.animationDelay = (rank + 1) * BLUR[level] / 16 + "s";
         return cell;
       })));
+    } else if (media.sharp) {
+      box.classList.add("whole");
     } else if (!media.tiles && !revealed) {
       image.classList.add("blur");
       image.style.animationDuration = BLUR[level] + "s";

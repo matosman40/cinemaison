@@ -4,12 +4,15 @@ const root = document.querySelector("#studio");
 const THEMES = [["mix", "🎲", "Tout mélangé"], ["video", "🎬", "Extraits"], ["image", "🖼️", "Image floue"], ["poster", "🧩", "Affiche"],
   ["cast", "🎭", "Acteurs"], ["intrus", "🕵️", "L'intrus"], ["story", "📖", "Résumé"], ["year", "📅", "Année"], ["order", "⏳", "Chronologie"],
   ["music", "🎵", "Musiques de films"], ["songs", "🎤", "Chansons"], ["games", "🕹️", "Jeux vidéo"], ["brain", "🧠", "Casse-tête"],
-  ["rebus", "🔤", "Rébus"], ["tv", "📺", "Émissions TV"], ["plex", "🏠", "Mon Plex"]];
+  ["rebus", "🔤", "Rébus"], ["tv", "📺", "Émissions TV"], ["plex", "🏠", "Mon Plex"],
+  ["kids", "🧸", "Les petits"], ["custom", "📸", "Chez nous"]];
 const NEEDS_TMDB = ["video", "image", "poster", "cast", "intrus", "story", "year", "order"];
 const BASE = {modes: ["mix"], each: 10, level: "progressive", seconds: 0, reveal: 8, family: false, answers: "both", decades: [], countries: [], worlds: [], teams: false,
-  buzzer: false, final: true};
+  buzzer: false, final: true, rounds: true, unveil: false, wager: false, elimination: false};
 const PRESETS = [["👨‍👩‍👧 Famille", {family: true}],
   ["🧒 Enfants", {family: true, level: "easy", seconds: 45, reveal: 10, final: false, answers: "list", modes: ["rebus", "music", "songs", "image"]}],
+  ["🧸 Les petits", {modes: ["kids"], family: true, level: "easy", seconds: -1, reveal: 8, final: false, answers: "list", rounds: false}],
+  ["🎉 Grande soirée", {each: 20, rounds: true, unveil: true, wager: true, final: false}],
   ["⚡ Express", {each: 5, level: "normal", reveal: 5}],
   ["🏆 Experts", {each: 20, level: "hard", seconds: 15, reveal: 5, answers: "write"}]];
 const teamName = i => ["🔴", "🔵"][i] ?? "";
@@ -90,6 +93,12 @@ function check(key, label) {
   input.onchange = () => settings[key] = input.checked;
   return el("label", {className: "sw"}, label, input);
 }
+// réglage propre à cet écran (voix, sons), gardé par le navigateur
+function local(label, on, change) {
+  const input = el("input", {type: "checkbox", checked: on});
+  input.onchange = () => change(input.checked);
+  return el("label", {className: "sw"}, label, input);
+}
 // à la maison, l'administrateur choisit ici le code qui permettra d'organiser de partout
 function remoteAccess() {
   const code = el("input", {type: "text", minLength: 8, maxLength: 40, autocomplete: "off", spellcheck: false,
@@ -145,10 +154,12 @@ function setup(message = "") {
       })),
     ...resume,
     button("🏆 Classement des joueurs", "wide", () => ranking()),
+    session.admin ? button("📸 Nos questions et nos photos", "wide", () => editor()) : "",
     session.admin ? remoteAccess() : "",
     el("h4", {textContent: "Préréglages"}),
     el("div", {className: "presets"}, ...PRESETS.map(([label, values]) => button(label, "", () => {
       settings = {...BASE, decades: [...settings.decades], countries: [...settings.countries], worlds: [...settings.worlds], ...values};
+      if (values.modes?.[0] === "kids") FX.setVoice(true);       // les petits ne lisent pas encore
       setup();
     }))),
     el("h4", {textContent: "Thèmes (un ou plusieurs)"}), tiles,
@@ -164,6 +175,13 @@ function setup(message = "") {
     check("teams", "Deux équipes : Rouges et Bleus"), check("buzzer", "Buzzer : le premier répond"),
     check("family", "Tout public"),
     check("final", "Manche finale : points doublés"),
+    el("h4", {textContent: "Animation"}),
+    check("rounds", "Manches annoncées, un thème à la fois"),
+    check("unveil", "Images : répondre tôt rapporte bien plus"),
+    check("wager", "Mise de points avant la dernière question"),
+    check("elimination", "Élimination : trois vies, le dernier gagne"),
+    local("Voix de l'animateur", FX.voiceOn(), on => { FX.setVoice(on); if (on) { FX.unlock(); FX.say("C'est parti pour le quiz !"); } }),
+    local("Musique et effets sonores", !FX.muted(), on => FX.setMuted(!on)),
     warn, el("div", {className: "studioBar"}, go));
 
   async function create() {
@@ -181,6 +199,56 @@ function setup(message = "") {
       go.textContent = "Créer la partie";
     }
   }
+}
+
+/* ---------- nos questions : saisies à la maison, avec nos photos ---------- */
+async function shrink(file) {
+  const picture = await createImageBitmap(file);
+  const scale = Math.min(1, 1000 / Math.max(picture.width, picture.height));
+  const canvas = el("canvas", {width: Math.round(picture.width * scale), height: Math.round(picture.height * scale)});
+  canvas.getContext("2d").drawImage(picture, 0, 0, canvas.width, canvas.height);
+  let quality = .82, data = canvas.toDataURL("image/jpeg", quality);
+  while (data.length > 800000 && quality > .3) data = canvas.toDataURL("image/jpeg", quality -= .15);
+  return data;
+}
+async function editor(list) {
+  stop();
+  try { list ||= (await call("/api/quiz/custom")).questions; } catch (e) { return setup(e.message); }
+  const field = (placeholder, max, required) => {
+    const input = el("input", {type: "text", placeholder, maxLength: max, required, autocomplete: "off"});
+    input.setAttribute("aria-label", placeholder);
+    return input;
+  };
+  const prompt = field("La question (ex. Qui est ce bébé ?)", 140, true), good = field("La bonne réponse", 60, true);
+  const others = [field("Mauvaise réponse 1", 60, true), field("Mauvaise réponse 2", 60), field("Mauvaise réponse 3", 60)];
+  const file = el("input", {type: "file", accept: "image/*"});
+  const preview = el("img", {className: "editorPreview", hidden: true, alt: ""});
+  const status = el("p", {className: "studioError"}), save = el("button", {className: "wide pri", textContent: "Ajouter la question"});
+  let photo = "";
+  file.onchange = async () => {
+    status.textContent = "";
+    try { photo = file.files[0] ? await shrink(file.files[0]) : ""; } catch (e) { photo = ""; status.textContent = "Cette photo ne peut pas être lue."; }
+    preview.hidden = !photo;
+    preview.src = photo;
+  };
+  const form = el("form", {className: "editorForm"}, prompt, good, ...others,
+    el("label", {className: "editorFile"}, "📷 Photo (facultatif)", file), preview, status, save);
+  form.onsubmit = async e => {
+    e.preventDefault();
+    save.disabled = true;
+    try {
+      editor((await call("/api/quiz/custom", {prompt: prompt.value, good: good.value, others: others.map(o => o.value), photo})).questions);
+    } catch (err) { status.textContent = err.message; save.disabled = false; }
+  };
+  show(el("header", {}, el("h1", {textContent: "📸 Nos questions"}), button("Retour", "", () => setup())),
+    note("Elles se jouent avec le thème « Chez nous ». Les photos restent sur votre serveur."), form,
+    el("h4", {textContent: `${list.length} question${list.length > 1 ? "s" : ""}`}),
+    el("ul", {className: "editorList"}, ...list.slice().reverse().map(q => el("li", {},
+      q.photo ? el("img", {src: "/api/image?p=custom:" + q.id, alt: "", loading: "lazy"}) : el("span", {textContent: "❓"}),
+      el("div", {}, el("b", {textContent: q.prompt}), el("small", {textContent: q.good})),
+      button("Supprimer", "", async () => {
+        if (confirm("Supprimer cette question ?")) editor((await call("/api/quiz/custom", {action: "delete", id: q.id})).questions);
+      })))));
 }
 
 /* ---------- le classement et les profils ---------- */
@@ -206,8 +274,9 @@ async function ranking(by = "points", players) {
   show(el("header", {}, el("h1", {textContent: "🏆 Classement"}), button("Retour", "", back)), tabs,
     rows.length ? el("ol", {className: "profiles"}, ...rows.map((p, i) => el("li", {},
       el("span", {className: "place", textContent: ["🥇", "🥈", "🥉"][i] || i + 1}),
-      el("div", {}, el("b", {textContent: p.name}), el("small", {textContent:
-        `${p.games} partie${p.games > 1 ? "s" : ""}, ${p.wins} victoire${p.wins > 1 ? "s" : ""}, ${p.rate} % de bonnes réponses, record ${p.best}`})),
+      el("div", {}, el("b", {textContent: `${p.avatar} ${p.name}`.trim()}), el("small", {textContent:
+        `${p.games} partie${p.games > 1 ? "s" : ""}, ${p.wins} victoire${p.wins > 1 ? "s" : ""}, ${p.rate} % de bonnes réponses, record ${p.best}`}),
+        el("small", {className: "badges", textContent: p.badges.map(([badge, times]) => times > 1 ? `${badge} ×${times}` : badge).join("   ")})),
       el("strong", {textContent: p[by]}),
       el("div", {className: "profileTools"},
         button("Renommer", "", () => {
@@ -225,6 +294,8 @@ async function stayAwake() {
   try { if (game && !document.hidden) wake = await navigator.wakeLock?.request("screen"); } catch (e) { /* sans effet */ }
 }
 function stop() {
+  FX.music(false);
+  FX.hush();
   if (!game) return;
   clearTimeout(game.timer);
   game = null;
@@ -286,12 +357,64 @@ function draw(d) {
   if (!game || d.version < game.version) return;          // réponse arrivée en retard
   game.version = d.version;
   game.data = d;
-  const key = d.phase + d.n;
+  fly(d.reactions);
+  if (game.hold) return;                                 // roulement de tambour en cours
+  const intro = d.phase === "question" && d.wait > 0 && d.question.round;
+  const key = d.phase + d.n + (intro ? "intro" : "");
+  FX.music(d.phase === "lobby" || d.phase === "bet");
   if (key !== game.shown) {
+    if (d.phase === "reveal" && game.shown === "question" + d.n && !FX.calm()) return suspense();
     game.shown = key;
-    game.update = {lobby, question, reveal, end}[d.phase](d);
+    game.update = (intro ? announce : {lobby, question, bet, reveal, end}[d.phase])(d);
   }
   game.update?.(d);
+}
+function suspense() {
+  const current = game, veil = el("div", {className: "suspense"}, el("span", {textContent: "🥁"}), el("b", {textContent: "Et la réponse est…"}));
+  current.hold = true;
+  FX.hush();
+  root.querySelectorAll("audio").forEach(a => a.pause());
+  document.body.append(veil);
+  FX.drum(1.2);
+  setTimeout(() => {
+    veil.remove();
+    current.hold = false;
+    if (game !== current) return;
+    current.shown = "";
+    draw(current.data);
+  }, 1400);
+}
+// les réactions des téléphones montent le long de l'écran
+function fly(list = []) {
+  const last = list.length ? list[list.length - 1].id : 0;
+  if (game.seen === undefined) game.seen = last;
+  for (const r of list.filter(r => r.id > game.seen)) {
+    const bubble = el("div", {className: "floaty"}, el("span", {textContent: r.emoji}), el("small", {textContent: r.name}));
+    bubble.style.left = 5 + Math.random() * 85 + "%";
+    document.body.append(bubble);
+    setTimeout(() => bubble.remove(), 3200);
+  }
+  game.seen = Math.max(game.seen, last);
+}
+function announce(d) {
+  const round = d.question.round;
+  show(el("div", {className: "roundCard"}, el("p", {textContent: `Manche ${round.n} sur ${round.of}`}), el("h2", {textContent: round.title})));
+  FX.play("go");
+  FX.say(`Manche ${round.n}. ${round.title}`);
+}
+function bet() {
+  const chips = el("div", {className: "quizPlayers big"}), left = el("p", {className: "hostCode center"});
+  const {bar, pause} = controls(button("Lancer la dernière question", "wide", () => send("next")));
+  show(el("div", {className: "roundCard"}, el("p", {textContent: "Dernière question"}), el("h2", {textContent: "💰 Faites vos mises"}),
+    el("p", {textContent: "Sur vos téléphones : rien, un quart, la moitié ou tout."})), left, chips,
+    el("p", {className: "studioStatus mut center"}), bar);
+  FX.say("Dernière question. Faites vos mises !");
+  return now => {
+    pause.textContent = now.paused ? "▶ Reprendre" : "⏸ Pause";
+    left.textContent = now.paused ? "⏸" : now.left;
+    chips.replaceChildren(...now.players.filter(p => !p.out).map(p => el("span", {className: p.betted ? "now" : "",
+      textContent: `${p.betted ? "✓ " : ""}${p.avatar} ${p.name} (${p.score})`})));
+  };
 }
 function lobby(d) {
   const url = `${d.public || location.origin}/jouer?code=${d.code}`;
@@ -324,7 +447,7 @@ function lobby(d) {
   return now => {
     if (now.players.length > joined) FX.play("tap");
     joined = now.players.length;
-    list.replaceChildren(...now.players.map(p => button(`${teamName(p.team)} ${p.junior ? "🧒 " : ""}${p.name} ✕`.trim(), "chipPlayer",
+    list.replaceChildren(...now.players.map(p => button(`${teamName(p.team)} ${p.avatar} ${p.name}${p.junior ? " 🧒" : ""} ✕`.trim(), "chipPlayer",
       () => send("kick", {name: p.name}))));
     go.disabled = !now.players.length;
     go.textContent = now.players.length ? `Lancer la partie (${now.players.length} joueur${now.players.length > 1 ? "s" : ""})` : "En attente des joueurs…";
@@ -352,10 +475,19 @@ function question(d) {
   game.double = q.double;
   let media = mediaNode(q, q.level, false, true);
   show(...head(d), chips, media, clock, buzzed, pad.node, status, bar);
-  let holder = "", paused = false;
+  let holder = "", paused = false, ticked = 0;
+  const worth = el("p", {className: "worth", hidden: true});
+  clock.after(worth);
+  // à voix haute, sauf quand un extrait ou une musique parle déjà
+  if (!q.audio && !q.videos) FX.say(q.say || q.prompt, q.type === "kids");
+  if (q.type === "kids") status.before(button("🔊 Relire la question", "wide", () => FX.say(q.say, true)));
   return now => {
-    chips.replaceChildren(...now.players.map(p => el("span", {className: p.answered && !p.locked ? "now" : p.locked ? "out" : "",
-      textContent: (p.locked ? "✗ " : p.answered ? "✓ " : "") + teamName(p.team) + " " + p.name})));
+    chips.replaceChildren(...now.players.map(p => el("span", {className: p.out || p.locked ? "out" : p.answered ? "now" : "",
+      textContent: (p.out ? "👻 " : p.locked ? "✗ " : p.answered ? "✓ " : "") + `${teamName(p.team)} ${p.avatar} ${p.name}` +
+        (p.streak > 2 ? ` 🔥${p.streak}` : "") + (p.lives == null || p.out ? "" : " " + "❤️".repeat(p.lives))})));
+    worth.hidden = now.worth == null;
+    worth.textContent = `Vaut ${now.worth} points`;
+    if (now.left != null && now.left <= 5 && now.left > 0 && now.left !== ticked && !now.paused) { ticked = now.left; FX.play("tick"); }
     if (now.buzz !== holder) {
       holder = now.buzz;
       // pendant qu'un joueur répond, on coupe le son pour l'entendre
@@ -383,20 +515,26 @@ function question(d) {
   };
 }
 function reveal(d) {
-  const q = d.question, pad = answerPad(q), last = d.n + 1 >= d.total;
+  const q = d.question, pad = answerPad(q);
   pad.reveal(q.answer, null, d.counts);
   FX.play(d.players.some(p => p.win) ? "good" : "bad");
   if (d.players.some(p => p.win)) FX.confetti(50);
   const next = button("", "wide pri", () => send("next"));
   const {bar, pause} = controls(next);
   const results = el("div"), status = el("p", {className: "studioStatus mut center"});
-  show(...head(d), mediaNode(q, q.level, true),
+  const standings = el("ol", {className: "quizRank race"});
+  let raced = false;
+  const names = d.players.filter(p => p.win).map(p => p.name);
+  FX.say(`C'était ${q.title}. ` + (names.length ? "Bravo " + names.join(" et ") + " !" : "Personne n'a trouvé."));
+  const shown = mediaNode(q, q.level, true);
+  shown.classList.add("revealing");
+  show(...head(d), shown,
     el("div", {className: "quizAnswer win"}, q.poster ? el("img", {src: q.poster, alt: ""}) : "",
       el("div", {}, el("p", {className: "verdict", textContent: q.title}), q.detail ? el("p", {className: "mut", textContent: q.detail}) : "")),
-    pad.node, results, status, bar);
+    pad.node, results, standings, status, bar);
   let drawn = "";
   return now => {
-    const label = last ? "Voir le classement" : "Question suivante";
+    const label = now.last ? "Voir le classement" : "Question suivante";      // l'élimination peut finir avant
     next.textContent = now.next_in == null || now.paused ? label : `${label} (${now.next_in} s)`;
     pause.hidden = !now.auto;
     pause.textContent = now.paused ? "▶ Reprendre" : "⏸ Pause";
@@ -409,11 +547,68 @@ function reveal(d) {
       written.length ? el("ul", {className: "typedList"}, ...written.map(p => el("li", {className: p.win ? "ok" : "ko"},
         el("span", {textContent: `${p.win ? "✓" : "✗"} ${p.name} : ${p.typed}`}),
         !p.win && !now.buzzer ? button("Compter juste", "", () => send("accept", {name: p.name})) : ""))) : "",
-      now.teams ? teamBoard(now.teams) : "", board(now.players, true));
+      now.teams ? teamBoard(now.teams) : "");
+    race(standings, now.players, raced);
+    // si la télé est petite, on descend jusqu'au classement
+    if (!raced) setTimeout(() => standings.isConnected && standings.scrollIntoView({block: "nearest", behavior: "smooth"}), 500);
+    raced = true;
   };
 }
 const teamBoard = teams => el("div", {className: "teamBoard"}, ...teams.map(t => el("div", {className: "team" + t.team},
   el("span", {textContent: `${teamName(t.team)} ${t.name}`}), el("b", {textContent: t.score}))));
+// les lignes partent de l'ancien classement, puis montent ou descendent à leur nouvelle place
+function race(list, players, done) {
+  const row = (p, score, rank, gain) => {
+    const li = el("li", {className: (rank === 1 ? "first" : "") + (p.out ? " gone" : "")},
+      el("span", {textContent: `${rank}. ${teamName(p.team)} ${p.avatar} ${p.name}` + (p.streak > 2 ? ` 🔥${p.streak}` : "") +
+        (p.lives == null ? "" : " " + (p.out ? "👻" : "❤️".repeat(p.lives)))}),
+      el("span", {className: "points"}, gain ? el("em", {className: gain < 0 ? "lost" : "", textContent: (gain > 0 ? "+" : "") + gain}) : "",
+        el("b", {textContent: score})));
+    li.dataset.name = p.name;
+    return li;
+  };
+  const final = () => list.replaceChildren(...players.map(p => row(p, p.score, p.rank, p.gained)));
+  if (done || FX.calm()) return final();
+  const before = [...players].sort((a, b) => (b.score - b.gained) - (a.score - a.gained));
+  list.replaceChildren(...before.map((p, i) => row(p, p.score - p.gained, i + 1, p.gained)));
+  setTimeout(() => {
+    if (!list.isConnected) return;
+    const old = new Map([...list.children].map(li => [li.dataset.name, li.getBoundingClientRect().top]));
+    final();
+    [...list.children].forEach(li => {
+      const p = players.find(x => x.name === li.dataset.name), move = old.get(p.name) - li.getBoundingClientRect().top;
+      li.style.animation = "none";
+      if (move) li.animate([{transform: `translateY(${move}px)`}, {transform: "none"}], {duration: 700, easing: "cubic-bezier(.3,1.2,.4,1)"});
+      const total = li.querySelector("b");
+      total.textContent = p.score - p.gained;
+      climbFrom(total, p.score - p.gained, p.score);
+    });
+    if ([...old.keys()].join() !== players.map(p => p.name).join()) FX.play("joker");
+  }, 1100);
+}
+function climbFrom(node, from, to) {
+  const start = performance.now();
+  const step = now => {
+    const part = Math.min(1, (now - start) / 700);
+    node.textContent = Math.round(from + (to - from) * part);
+    if (part < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+// trois marches, dévoilées de la troisième à la première
+function podium(players) {
+  const steps = [1, 0, 2].filter(i => players[i]).map(i => {
+    const p = players[i];
+    return el("div", {className: `step place${i + 1}`}, el("span", {className: "face", textContent: p.avatar}),
+      el("b", {textContent: p.name}), el("small", {textContent: p.score + " pts"}), el("i", {textContent: p.rank}));
+  });
+  return el("div", {className: "podium"}, ...steps);
+}
+const honours = d => [
+  d.awards.length ? el("ul", {className: "awards"}, ...d.awards.map(a => el("li", {}, el("span", {textContent: a.icon}),
+    el("div", {}, el("b", {textContent: a.badge.slice(a.icon.length + 1)}), el("small", {textContent: `${a.avatar} ${a.name}, ${a.why}`}))))) : "",
+  d.recap.length ? el("ul", {className: "recap"}, ...d.recap.map(r => el("li", {}, el("span", {textContent: r.icon}),
+    el("div", {}, el("small", {textContent: r.label}), el("b", {textContent: r.text}))))) : ""];
 const board = (players, gains) => el("ol", {className: "quizRank"}, ...players.map(p => el("li", {className: p.rank === 1 ? "first" : ""},
   el("span", {textContent: `${p.rank}. ${teamName(p.team)} ${p.name}`}), el("b", {textContent: gains && p.gained ? `${p.score} (+${p.gained})` : p.score}))));
 function end(d) {
@@ -431,13 +626,24 @@ function end(d) {
     rematch.disabled = false;
     rematch.textContent = "🔁 Revanche, mêmes joueurs";
   });
-  show(el("p", {className: "quizWait", textContent: "🏆"}), el("p", {className: "quizScore", textContent: title}),
-    d.teams ? teamBoard(d.teams) : "", board(d.players),
-    el("h4", {textContent: "Classement général"}), board(d.general.map(r => ({name: r.name, rank: r.rank, score: r.points}))),
+  const headline = el("p", {className: "quizScore suspended", textContent: title});
+  const rest = el("div", {className: "suspended"}, d.teams ? teamBoard(d.teams) : "", board(d.players), ...honours(d),
+    el("h4", {textContent: "Classement général"}), board(d.general.map(r => ({name: r.name, rank: r.rank, score: r.points}))));
+  show(headline, podium(d.players), rest,
     el("div", {className: "studioBar"}, rematch, el("p", {className: "studioStatus mut center"}),
       el("div", {className: "studioTools"}, button("Changer les réglages", "", async () => { await send("close"); leave(); }))));
-  FX.play("win");
-  FX.confetti(150);
+  // la première marche arrive en dernier, après le tambour
+  const reveal = () => {
+    if (!headline.isConnected) return;
+    headline.classList.remove("suspended");
+    rest.classList.remove("suspended");
+    FX.play("win");
+    FX.confetti(150);
+    FX.say(`${title} Félicitations !`);
+  };
+  if (FX.calm()) return reveal();
+  setTimeout(() => headline.isConnected && FX.drum(1.3), 1700);
+  setTimeout(reveal, 3100);
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden && game) { stayAwake(); poll(true); } });
 load();

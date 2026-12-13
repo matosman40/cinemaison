@@ -15,6 +15,7 @@
 .studioTools button{font-size:14px}
 .studio .quizWait{margin-top:32px}
 
+.studio .race{scroll-margin-bottom:150px}
 .studioRemote{margin:8px 0;padding:12px 14px;border-radius:14px;background:var(--surface)}
 .studioRemote summary{font-weight:700;cursor:pointer}
 
@@ -33,6 +34,12 @@
   .studio .quizShot.tiled{width:min(100%,18vh)}
   .studio .quizPeople{width:min(100%,56vh);margin-inline:auto}
   .studio .quizPlayers{justify-content:center}
+  .studio .quizShot.whole{width:min(100%,36vh);margin-inline:auto}
   .studio .quizEmoji{font-size:96px}
+  /* à la correction, on fait de la place au classement */
+  .studio .revealing~.answers .off,.studio .revealing~* .answers .off{display:none}
+  .studio .revealing{width:min(100%,30vh)}
+  .studio .revealing .quizShot.tiled{width:min(100%,14vh)}
+  .studio .revealing .quizShot.whole{width:100%}
   .studio .quizText.puzzle{font-size:30px}
 }

@@ -258,6 +258,87 @@ def test_revanche():
     room.close(code)
 
 
+def test_animation():
+    """Manches, mise, élimination, image dévoilée, badges, réactions, thème des petits et quiz maison."""
+    import base64, room, quiz, quiz_custom, quiz_scores
+    def play(code, picks, n):
+        r = room.rooms[code]
+        r["started"] = min(r["started"], time.time())
+        q = r["questions"][r["n"]]
+        for token, good in picks.items():
+            room.answer({"code": code, "token": token, "n": r["n"], "choice": q["answer"] if good else (q["answer"] + 1) % len(q["choices"])})
+    qs = quiz.build(["rebus", "kids"], 8, level="easy", final=True, rounds=True)["questions"]
+    assert [q["round"]["n"] for q in qs if "round" in q] == [1, 2, 3], "deux thèmes et la finale"
+    names = [q["key"].split(":")[0] for q in qs if not q.get("double")]
+    assert sum(a != b for a, b in zip(names, names[1:])) == 1 and qs[-1]["double"], "un thème après l'autre"
+    kids = quiz.build(["kids"], 20, level="easy", free=True)["questions"]
+    assert len(kids) == 20 and all(len(q["choices"]) >= 2 and not q.get("free") for q in kids)
+
+    code = room.create({"modes": ["kids"], "each": 4, "level": "easy", "reveal": 0, "seconds": -1, "wager": True,
+                        "elimination": True, "rounds": True}, studio=True)["code"]
+    ana, bob, cle = (room.join({"code": code, "name": n, "avatar": "🦊"})["token"] for n in ("Ana", "Bob", "Cléo"))
+    r = room.rooms[code]
+    step = lambda: room.advance({"code": code, "phase": r["phase"], "n": r["n"]})
+    step()
+    for n in range(3):
+        play(code, {ana: True, bob: True, cle: False}, n)
+        assert r["phase"] == "reveal"
+        step()
+    assert r["players"][cle]["lives"] == 0 and room.view(code, cle)["out"]
+    assert r["phase"] == "bet", "mise avant la dernière question"
+    room.bet({"code": code, "token": ana, "stake": 100})
+    room.bet({"code": code, "token": bob, "stake": 33})                   # mise inconnue : ignorée
+    assert r["phase"] == "bet"
+    room.bet({"code": code, "token": bob, "stake": 0})
+    assert r["phase"] == "question", "tous les survivants ont misé"
+    before = r["players"][ana]["score"]
+    room.react({"code": code, "token": cle, "emoji": "🔥"})
+    room.react({"code": code, "token": cle, "emoji": "🔥"})
+    room.react({"code": code, "token": cle, "emoji": "<b>"})
+    assert len(room.screen(code)["reactions"]) == 1
+    play(code, {ana: False, bob: True}, 3)
+    assert r["players"][ana]["score"] == 0 and r["players"][ana]["gained"] == -before, "mise perdue"
+    step()
+    assert r["phase"] == "end"
+    done = room.screen(code)
+    assert done["players"][0]["name"] == "Bob" and any(a["badge"] == "🔥 En feu" for a in done["awards"]), done["awards"]
+    assert any(x["label"] == "La plus dure" for x in done["recap"])
+    assert any(p["badges"] for p in quiz_scores.ranking() if p["name"] == "Bob")
+    room.again({"code": code})
+    assert r["players"][cle]["lives"] == 3 and r["awards"] == [] and r["players"][ana]["avatar"] == "🦊"
+    room.close(code)
+
+    code = room.create({"modes": ["kids"], "each": 3, "level": "easy", "reveal": 0, "seconds": -1, "rounds": True}, studio=True)["code"]
+    room.rooms[code]["questions"][0]["round"] = {"n": 1, "of": 2, "title": "Essai"}
+    ana = room.join({"code": code, "name": "Ana"})["token"]
+    room.advance({"code": code, "phase": "lobby", "n": 0})
+    room.answer({"code": code, "token": ana, "n": 0, "choice": 0})
+    assert not room.rooms[code]["players"][ana]["pick"], "pas de réponse pendant l'annonce"
+    assert room.view(code, ana)["wait"] > 0
+    room.close(code)
+
+    photo = "data:image/jpeg;base64," + base64.b64encode(b"\xff\xd8photo").decode()
+    saved = quiz_custom.edit({"prompt": "Qui est-ce ?", "good": "Papi", "others": ["Mamie", "Papi", ""], "photo": photo})["questions"]
+    assert saved[0]["others"] == ["Mamie"] and saved[0]["photo"]
+    for bad in ({"prompt": "x", "good": "a", "others": []}, {"prompt": "x", "good": "a", "others": ["b"], "photo": "bm9u"}):
+        try:
+            quiz_custom.edit(bad)
+            raise AssertionError("saisie refusée attendue")
+        except RuntimeError:
+            pass
+    assert quiz_custom.photo_path("../../etc") is None
+    q = quiz.build(["custom"], 3, level="easy")["questions"][0]
+    assert q["image"].endswith(saved[0]["id"]) and q["sharp"] and q["choices"][q["answer"]] == "Papi"
+    assert quiz_custom.edit({"action": "delete", "id": saved[0]["id"]})["questions"] == []
+
+    code = room.create({"modes": ["kids"], "each": 3, "level": "easy", "unveil": True, "seconds": 20}, studio=True)["code"]
+    room.rooms[code]["questions"][0]["type"] = "image"
+    ana = room.join({"code": code, "name": "Ana"})["token"]
+    room.advance({"code": code, "phase": "lobby", "n": 0})
+    assert room.screen(code)["worth"] == 300
+    room.close(code)
+
+
 def main():
     fake = ThreadingHTTPServer(("127.0.0.1", 0), Fake)
     threading.Thread(target=fake.serve_forever, daemon=True).start()
@@ -824,13 +905,13 @@ def main():
     types = {"tv": {"rebus"}, "songs": {"music"}, "brain": {"puzzle"}, "plex": {"image", "story"}}
     titled = lambda x: not x.get("ask") and x["type"] != "intrus"
     try:
-        for mode in quiz.MODES:
+        for mode in (m for m in quiz.MODES if m not in ("kids", "custom")):      # testés à part
             got = quiz.build(mode, 6)["questions"]
             assert len(got) == 6 and (mode in ("mix", "games") or {x["type"] for x in got} <= types.get(mode, {mode})), (mode, got)
             assert mode != "games" or {x["kind"] for x in got} == {"game"}, got
             assert all(x["choices"][x["answer"]] == x["title"] and len(set(x["choices"])) == 4 for x in got if not x.get("ask")), got
         for level, size in (("easy", 3), ("normal", 4), ("hard", 6)):
-            for mode in quiz.MODES:
+            for mode in (m for m in quiz.MODES if m not in ("kids", "custom")):
                 got = quiz.build(mode, 6, level=level)["questions"]
                 assert len(got) == 6 and all(len(set(x["choices"])) == size == len(x["choices"]) for x in got if titled(x)), (level, mode, got)
         q = quiz.build("year", 3, level="normal")["questions"][0]
@@ -1376,7 +1457,7 @@ def main():
     assert len(routes) > 60, routes
     public = {"/api/session", "/api/login", "/api/logout", "/api/setup",
               "/api/play/join", "/api/play/state", "/api/play/answer",
-              "/api/play/peek", "/api/play/buzz", "/api/play/joker", "/api/play/media", "/api/play/choices",
+              "/api/play/peek", "/api/play/buzz", "/api/play/joker", "/api/play/media", "/api/play/choices", "/api/play/bet", "/api/play/react",
               "/api/studio/session", "/api/studio/room", "/api/studio/media",          # le Studio a son propre code,
               "/api/studio/login", "/api/studio/logout", "/api/studio/next", "/api/studio/pause",    # vérifié plus haut
               "/api/studio/accept", "/api/studio/kick", "/api/studio/close", "/api/studio/", "/api/studio/code", "/api/studio/ranking", "/api/studio/profile", "/api/studio/again"}  # joueurs du quiz : code et jeton
@@ -1526,6 +1607,7 @@ def main():
         check = [line.strip()[4:] for line in handle if line.startswith("  CMD [")][0]
     assert json.loads(check)[:2] == ["python", "-c"]
     test_revanche()
+    test_animation()
     print("Tous les tests passent.")
 
 

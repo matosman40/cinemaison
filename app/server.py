@@ -29,6 +29,7 @@ import music
 import news
 import planning
 import quiz
+import quiz_custom
 import room
 import quiz_match
 import quiz_scores
@@ -292,7 +293,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(401, {"error": "code organisateur requis"})
         if path == "/api/studio/room":
             out = room.create(body, studio=True)
-            core._save("studio.json", {k: body[k] for k in ("modes", "each", "level", "seconds", "reveal", "family",
+            core._save("studio.json", {k: body[k] for k in ("modes", "each", "level", "seconds", "reveal", "family", "rounds", "unveil", "wager", "elimination",
                                                              "answers", "decades", "countries", "worlds", "teams", "buzzer", "final") if k in body})
             return self.reply(200, room.studio_view(out))
         if path == "/api/studio/profile":
@@ -345,6 +346,12 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200, data, kind, [("ETag", tag)], policy)
 
     def image(self, path, width, height):
+        if path.startswith("custom:"):                  # une photo du quiz maison
+            photo = quiz_custom.photo_path(path[7:])
+            if not photo or not os.path.exists(photo):
+                return self.reply(404, {"error": "photo introuvable"})
+            with open(photo, "rb") as f:
+                return self.reply(200, f.read(), "image/jpeg", cache="private, max-age=86400")
         # uniquement des images de la médiathèque Plex, jamais une adresse libre
         if ".." in path or not re.fullmatch(r"/library/(metadata|people)/[\w./-]+", path):
             return self.reply(404, {"error": "image refusée"})
@@ -505,6 +512,8 @@ class Handler(BaseHTTPRequestHandler):
             elif url.path == "/api/releases":
                 key = f"releases:{q.get('period', 'week')}:{q.get('source', 'tendances')}"
                 self.reply(200, ratings.attach(cache.get(key, 900, lambda: discover.releases(q))))
+            elif url.path == "/api/quiz/custom":
+                self.reply(200, quiz_custom.listing())
             elif url.path == "/api/quiz":
                 self.reply(200, quiz.build(q.get("mode", "mix"), q.get("count", 10), q.get("family") == "1",
                                            q.get("level", "normal"), q.get("players", 1),
@@ -592,6 +601,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, room.joker(body))
             if self.path == "/api/play/answer":
                 return self.reply(200, room.answer(body))
+            if self.path == "/api/play/bet":
+                return self.reply(200, room.bet(body))
+            if self.path == "/api/play/react":
+                return self.reply(200, room.react(body))
             if self.path == "/api/play/choices":
                 return self.reply(200, room.listing(body))
             if self.path == "/api/logout":
@@ -616,6 +629,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, room.kick(body))
             if self.path == "/api/room/accept":
                 return self.reply(200, room.accept(body))
+            if self.path == "/api/quiz/custom":
+                return self.reply(200, quiz_custom.edit(body))
             if self.path == "/api/quiz/report":
                 return self.reply(200, quiz.report(body.get("key", "")))
             if self.path == "/api/room":
@@ -762,7 +777,7 @@ PLAYER_GET = ("/api/play/peek", "/api/play/state", "/api/play/media",
               "/api/studio/session", "/api/studio/room", "/api/studio/media",
               "/api/studio/ranking")
 PLAYER_POST = ("/api/play/join", "/api/play/answer", "/api/play/buzz", "/api/play/joker", "/api/play/choices",
-               "/api/studio/login", "/api/studio/logout", "/api/studio/room", "/api/studio/next", "/api/studio/pause",
+               "/api/play/bet", "/api/play/react", "/api/studio/login", "/api/studio/logout", "/api/studio/room", "/api/studio/next", "/api/studio/pause",
                "/api/studio/accept", "/api/studio/kick", "/api/studio/close", "/api/studio/profile", "/api/studio/again")
 
 

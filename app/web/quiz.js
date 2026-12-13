@@ -4,7 +4,8 @@ const GROUPS = [
   ["Films et séries", [["mix", "🎲", "Mélange"], ["video", "🎬", "Extraits"], ["image", "🖼️", "Image floue"], ["poster", "🧩", "Affiche"],
     ["cast", "🎭", "Acteurs"], ["intrus", "🕵️", "L'intrus"], ["story", "📖", "Résumé"], ["year", "📅", "Année"], ["order", "⏳", "Chronologie"]]],
   ["Musique et jeux", [["music", "🎵", "Musiques de films"], ["songs", "🎤", "Chansons"], ["games", "🕹️", "Jeux vidéo"]]],
-  ["Pour se creuser", [["brain", "🧠", "Casse-tête"], ["rebus", "🔤", "Rébus"], ["tv", "📺", "Émissions TV"], ["plex", "🏠", "Mon Plex"]]]];
+  ["Pour se creuser", [["brain", "🧠", "Casse-tête"], ["rebus", "🔤", "Rébus"], ["tv", "📺", "Émissions TV"], ["plex", "🏠", "Mon Plex"]]],
+  ["En famille", [["kids", "🧸", "Les petits"], ["custom", "📸", "Chez nous"]]]];
 // niveau : secondes d'extrait, secondes pour que l'image se découvre, chrono
 const LEVELS = {easy: {clip: 25, blur: 5, chrono: 30}, normal: {clip: 19, blur: 9, chrono: 20}, hard: {clip: 8, blur: 16, chrono: 10}};
 const LEVEL_NAMES = {easy: "Facile", normal: "Normal", hard: "Difficile"};
@@ -186,6 +187,8 @@ function shot(q) {
       cell.style.animationDelay = (rank + 1) * LEVELS[q.level].blur / 16 + "s";
       return cell;
     })));
+  } else if (q.sharp) {
+    box.classList.add("whole");
   } else if (q.type === "image") {
     picked.classList.add("blur");
     picked.style.animationDuration = LEVELS[q.level].blur + "s";

@@ -54,6 +54,7 @@ dialog.quizMode{height:100dvh;max-height:100dvh;border-radius:0;padding-top:env(
 @keyframes unblur{from{filter:blur(22px)}to{filter:blur(0)}}
 .quizShot.tiled{width:min(62%,240px);margin:0 auto}
 .quizShot.tiled .quizImage{aspect-ratio:2/3}
+.quizShot.whole .quizImage{aspect-ratio:4/3;object-fit:contain;background:var(--raised)}
 .tiles{position:absolute;inset:0;display:grid;grid-template-columns:repeat(4,1fr);grid-template-rows:repeat(6,1fr)}
 .tiles i{background:var(--raised);outline:1px solid var(--surface);animation:uncover .4s ease-in forwards}
 @keyframes uncover{to{opacity:0;transform:scale(.4) rotate(12deg)}}
@@ -212,3 +213,67 @@ dialog.quizMode{height:100dvh;max-height:100dvh;border-radius:0;padding-top:env(
 .profiles strong{font-size:20px}
 .profileTools{grid-column:2 / -1;display:flex;gap:8px}
 .profileTools button{min-height:32px;padding:0 10px;font-size:13px;background:transparent;color:var(--mut)}
+
+/* ---------- ambiance : avatars, réactions, manches, mises, podium, bilan ---------- */
+.avatars{display:grid;grid-template-columns:repeat(8,1fr);gap:4px;margin:6px 0}
+.avatars button{min-height:40px;padding:0;font-size:22px;border-radius:12px}
+.avatars button.taken{opacity:.45}
+.avatars button[aria-pressed=true]{background:var(--accent);opacity:1;transform:scale(1.12)}
+.reactBar{display:grid;grid-template-columns:repeat(8,1fr);gap:4px;margin:12px 0}
+.reactBar button{min-height:44px;padding:0;font-size:22px;border-radius:12px}
+.reactBar button.sent{animation:popIn .35s}
+.floaty{position:fixed;bottom:0;z-index:25;display:grid;justify-items:center;pointer-events:none;animation:float 3.1s ease-out both}
+.floaty span{font-size:clamp(40px,7vh,72px);line-height:1}
+.floaty small{padding:2px 8px;border-radius:99px;background:#000a;color:#fff;font-size:13px;font-weight:700}
+@keyframes float{from{transform:translateY(40px) scale(.4);opacity:0}12%{opacity:1;transform:translateY(-6vh) scale(1.15)}
+  to{transform:translateY(-72vh) scale(1);opacity:0}}
+.roundCard{display:grid;justify-items:center;gap:6px;text-align:center;padding:9vh 12px;animation:popIn .5s cubic-bezier(.2,.9,.3,1.3)}
+.roundCard p{margin:0;color:var(--mut);font-weight:700}
+.roundCard h2{margin:0;font-family:var(--display),system-ui,sans-serif;font-size:clamp(34px,8vh,76px);color:var(--accent)}
+.suspense{position:fixed;inset:0;z-index:24;display:grid;place-content:center;justify-items:center;gap:8px;background:#050a12d9;color:#fff}
+.suspense span{font-size:96px;animation:shake .18s linear infinite}
+.suspense b{font-family:var(--display),system-ui,sans-serif;font-size:34px}
+@keyframes shake{0%,100%{transform:rotate(-8deg)}50%{transform:rotate(8deg) scale(1.06)}}
+.worth{text-align:center;font-weight:800;color:var(--ok);font-size:1.3em;margin:6px 0}
+.bets{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.bets button{display:grid;align-content:center;justify-items:center;gap:4px;min-height:92px;height:auto;padding:14px 8px;line-height:1.3;font-size:20px;border-radius:18px}
+.bets button.chosen{background:var(--accent);color:var(--on-accent);opacity:1}
+.quizRank .points{display:flex;gap:10px;align-items:baseline}
+.quizRank .points em{font-style:normal;font-weight:700;color:var(--ok)}
+.quizRank .points em.lost{color:var(--bad)}
+.quizRank li.gone{opacity:.55}
+.podium{display:flex;justify-content:center;align-items:flex-end;gap:8px;margin:8px auto 14px;max-width:520px}
+.step{flex:1;min-width:0;display:grid;justify-items:center;gap:2px;text-align:center;animation:rise .5s cubic-bezier(.2,.9,.3,1.3) both}
+.step .face{font-size:44px;line-height:1}
+.step b{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.step small{color:var(--mut)}
+.step i{display:grid;place-items:center;width:100%;border-radius:14px 14px 0 0;font:800 32px var(--display),system-ui,sans-serif;font-style:normal;color:#1c1300}
+.step.place1{animation-delay:3.1s}.step.place2{animation-delay:1.7s}.step.place3{animation-delay:.6s}
+.step.place1 .face{font-size:60px}
+.step.place1 i{height:120px;background:linear-gradient(#ffd76a,#f0a020)}
+.step.place2 i{height:86px;background:linear-gradient(#e6ebf2,#aab4c4)}
+.step.place3 i{height:60px;background:linear-gradient(#f0b98a,#c87a45)}
+.suspended{visibility:hidden}
+.awards,.recap{list-style:none;margin:12px 0;padding:0;display:grid;gap:6px}
+.awards li,.recap li{display:flex;align-items:center;gap:12px;padding:10px 14px;border-radius:14px;background:var(--raised);animation:slideUp .4s backwards}
+.awards li>span,.recap li>span{font-size:28px}
+.awards li div,.recap li div{display:grid;min-width:0}
+.awards small,.recap small{color:var(--mut)}
+.badges{display:block;font-weight:700}
+.editorForm{display:grid;gap:8px}
+.editorForm input[type=text]{width:100%}
+.editorFile{display:grid;gap:6px;font-weight:700}
+.editorPreview{max-width:100%;max-height:240px;border-radius:14px;justify-self:center}
+.editorList{list-style:none;margin:8px 0;padding:0;display:grid;gap:6px}
+.editorList li{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:14px;background:var(--raised)}
+.editorList li>img,.editorList li>span{width:52px;height:52px;border-radius:10px;object-fit:cover;display:grid;place-items:center}
+.editorList li div{flex:1;min-width:0;display:grid}
+.editorList small{color:var(--mut)}
+@media (min-width:900px){
+  .awards,.recap{grid-template-columns:1fr 1fr}
+  .podium{max-width:700px}
+}
+@media (prefers-reduced-motion:reduce){
+  .step,.roundCard,.suspense span,.awards li,.recap li,.reactBar button.sent{animation:none}
+  .floaty{animation-duration:2s}
+}

@@ -1,7 +1,8 @@
 "use strict";
 // la zone de réponse, commune à l'écran principal et aux téléphones : choix, année ou ordre de sortie
 const QUIZ_TYPES = {video: "🎬 Extrait", image: "🖼️ Image", poster: "🧩 Affiche", cast: "🎭 Acteurs", intrus: "🕵️ L'intrus",
-  story: "📖 Résumé", year: "📅 Année", order: "⏳ Chronologie", music: "🎵 Musique", rebus: "🔤 Rébus", puzzle: "🧠 Casse-tête"};
+  story: "📖 Résumé", year: "📅 Année", order: "⏳ Chronologie", music: "🎵 Musique", rebus: "🔤 Rébus", puzzle: "🧠 Casse-tête", kids: "🧸 Les petits",
+  custom: "📸 Chez nous"};
 
 function quizCorrect(q, value) {
   if (q.ask === "year") return value != null && Math.abs(value - q.answer) <= q.tolerance;

@@ -7,14 +7,22 @@ from concurrent.futures import ThreadPoolExecutor
 
 import core
 import music
+import quiz_custom
 import quiz_extra
+import quiz_kids
 import quiz_match
 import quiz_more
 import quiz_years
 import tv
 
 MODES = ("mix", "video", "image", "poster", "cast", "intrus", "story", "year", "order", "music", "songs",
-         "games", "rebus", "brain", "tv", "plex")
+         "games", "rebus", "brain", "tv", "plex", "kids", "custom")
+# nom de chaque manche, par identifiant de question
+ROUNDS = {"video": "🎬 Extraits", "image": "🖼️ Images", "poster": "🧩 Affiches", "cast": "🎭 Acteurs",
+          "intrus": "🕵️ L'intrus", "story": "📖 Résumés", "year": "📅 Années", "order": "⏳ Chronologie",
+          "music": "🎵 Musiques de films", "song": "🎤 Chansons", "game": "🕹️ Jeux vidéo", "rebus": "🔤 Rébus",
+          "brain": "🧠 Casse-tête", "tv": "📺 Émissions TV", "plex": "🏠 Notre Plex", "kids": "🧸 Les petits",
+          "custom": "📸 Chez nous"}
 NEEDS_TMDB = ("video", "image", "poster", "cast", "intrus", "story", "year", "order")
 
 # rébus : (emojis, titre, pour toute la famille)
@@ -321,7 +329,7 @@ def finale(questions, players):
 def write_in(questions):
     """Sans propositions : les questions dont la réponse est un titre s'écrivent à la main."""
     for q in questions:
-        if q.get("ask") or q["type"] == "intrus":
+        if q.get("ask") or q.get("nowrite") or q["type"] == "intrus":
             continue
         title = q["choices"][q["answer"]]
         artist = re.search(r"\(([^)]*)\)$", title)
@@ -331,11 +339,44 @@ def write_in(questions):
         q.update(free=True, accept=list(dict.fromkeys(a for a in accept if a)), hint=quiz_match.shape(title))
 
 
-def build(mode="mix", count=10, family=False, level="normal", players=1, final=False, free=False, decades=(), countries=(), worlds=()):
+def in_rounds(questions):
+    """Regroupe les questions par thème, du plus facile au plus dur ; la finale reste à la fin."""
+    last = [q for q in questions if q.get("double")]
+    groups = {}
+    for q in questions:
+        if not q.get("double"):
+            groups.setdefault(q["key"].split(":")[0], []).append(q)
+    if len(groups) < 2:
+        return questions
+    levels = list(LEVELS)
+    out = []
+    for n, (name, group) in enumerate(groups.items(), 1):
+        group.sort(key=lambda q: levels.index(q["level"]))
+        group[0]["round"] = {"n": n, "of": len(groups) + bool(last), "title": ROUNDS.get(name, "Manche")}
+        out += group
+    if last:
+        last[0]["round"] = {"n": len(groups) + 1, "of": len(groups) + 1, "title": "🏁 Finale, points doublés"}
+    return out + last
+
+
+def _few(mode, count):
+    """En manches, « tout mélangé » se limite à quelques thèmes pour que chaque manche compte."""
+    modes = [m for m in (mode.split(",") if isinstance(mode, str) else mode) if m]
+    if "mix" not in modes:
+        return modes
+    kinds = ["rebus", "brain", "music", "songs", "games", "tv"] + (["image", "poster", "cast", "story", "year", "video"]
+                                                                  if core.config()["tmdb_key"] else [])
+    return random.sample(kinds, max(2, min(4, count // 3)))
+
+
+def build(mode="mix", count=10, family=False, level="normal", players=1, final=False, free=False, decades=(), countries=(), worlds=(),
+          rounds=False):
     """La partie : un niveau fixe, ou « progressive » (de facile à difficile, tour après tour)."""
     count = max(3, min(int(count), 60))
     players = max(1, min(int(players), 6))
     filters = (quiz_years.parse(decades), quiz_years.parse_countries(countries), quiz_years.parse_worlds(worlds))
+    if rounds:
+        mode = _few(mode, count)
     if level != "progressive":
         out = draw(mode, count, family, level, set(), filters)
         remember(out)
@@ -343,9 +384,9 @@ def build(mode="mix", count=10, family=False, level="normal", players=1, final=F
             write_in(out)
         if final:
             finale(out, players)
-        return {"questions": out}
-    rounds = max(1, count // players)
-    steps = [r * 3 // rounds for r in range(rounds)]            # le même niveau pour tous les joueurs d'un tour
+        return {"questions": in_rounds(out) if rounds else out}
+    turns = max(1, count // players)
+    steps = [r * 3 // turns for r in range(turns)]            # le même niveau pour tous les joueurs d'un tour
     out, seen = [], set()
     for step, name in enumerate(LEVELS):
         if step in steps:
@@ -355,7 +396,7 @@ def build(mode="mix", count=10, family=False, level="normal", players=1, final=F
                 if not out and step == steps[-1]:
                     raise
     for name in ("normal", "easy", "hard"):          # filtres serrés : un autre niveau complète la partie
-        missing = rounds * players - len(out)
+        missing = turns * players - len(out)
         if missing <= 0:
             break
         try:
@@ -368,7 +409,7 @@ def build(mode="mix", count=10, family=False, level="normal", players=1, final=F
         write_in(out)
     if final:
         finale(out, players)
-    return {"questions": out}
+    return {"questions": in_rounds(out) if rounds else out}
 
 
 def draw(mode, count, family, level, seen, filters=((), (), ())):
@@ -384,6 +425,7 @@ def draw(mode, count, family, level, seen, filters=((), (), ())):
     keep = lambda rows: [r for r in rows if r[-1] or not family]
     if "mix" in modes:
         kinds = ["rebus", "brain", "music", "songs", "games", "tv"] + (list(NEEDS_TMDB) if cfg["tmdb_key"] else [])
+        kinds += ["custom"] if not any(filters) and quiz_custom.jobs() else []
         random.shuffle(kinds)
     else:
         kinds = list(dict.fromkeys(modes))
@@ -401,6 +443,7 @@ def draw(mode, count, family, level, seen, filters=((), (), ())):
     stock["tv"] = [(f"tv:{e[1]}", lambda e=e: rebus(e, SHOWS, "show", "émission")) for e in keep(SHOWS)]
     stock["music"] = [(f"music:{e[0]}", lambda e=e: music_question(e)) for e in keep(TUNES)]
     stock["brain"] = quiz_more.brain_jobs(family, choices, FILMS)
+    stock["kids"], stock["custom"] = quiz_kids.jobs(), quiz_custom.jobs()
     stock.update(quiz_extra.jobs(family, choices))
     for name, make in (("video", video_question), ("image", image_question), ("cast", cast_question), ("story", story_question)):
         stock[name] = [(f"{name}:{x['kind']}:{x['id']}", lambda x=x, make=make: make(x, pools[x["kind"]])) for x in every]
@@ -432,14 +475,16 @@ def draw(mode, count, family, level, seen, filters=((), (), ())):
                 batch.append(stock[kind].pop())
             contexts = [contextvars.copy_context() for _ in batch]
             for (key, _), q in zip(batch, pool.map(lambda c, job: c.run(safely, job[1]), contexts, batch)):
-                if q and q["title"] not in seen:
-                    seen.add(q["title"])
+                if q and q.get("unique", q["title"]) not in seen:
+                    seen.add(q.get("unique", q["title"]))
                     out.append({**q, "key": key, "level": level})
         for q in out:
             if q["type"] in ("rebus", "music") and q["kind"] in ("movie", "tv"):
                 q.update(safely(lambda q=q: poster(q["kind"], q["title"])) or {})
     if not out and any(filters):
         raise RuntimeError("Rien avec ces filtres : élargissez les époques, les pays, l'univers ou les thèmes.")
+    if not out and modes == ["custom"]:
+        raise RuntimeError("Ajoutez d'abord des questions : Studio Quiz > Nos questions.")
     if not out:
         raise RuntimeError("Il faut au moins six titres dans Plex, et Plex réglé dans les connexions." if modes == ["plex"]
                            else "Aucune question disponible pour le moment (Apple ou TMDB ne répond pas).")

@@ -89,5 +89,50 @@ const FX = (() => {
     };
     requestAnimationFrame(step);
   }
-  return {unlock, play, confetti, burst, countdown, climb, muted, setMuted, speaker, prime};
+  // ---------- ambiance : musique d'attente, roulement de tambour, voix de l'animateur ----------
+  let loop = 0, beat = 0;
+  const TUNE = [262, 330, 392, 523, 392, 330, 294, 370, 440, 587, 440, 370, 220, 262, 330, 440, 330, 262, 196, 247, 294, 392, 294, 247];
+  function note(freq, at, length, volume, type = "triangle") {
+    const osc = audio.createOscillator(), gain = audio.createGain();
+    osc.type = type;
+    osc.frequency.value = freq;
+    gain.gain.setValueAtTime(volume, at);
+    gain.gain.exponentialRampToValueAtTime(.001, at + length);
+    osc.connect(gain).connect(audio.destination);
+    osc.start(at);
+    osc.stop(at + length);
+  }
+  // musique d'attente en boucle, fabriquée sur place (aucun fichier à télécharger)
+  function music(on) {
+    if (!on) { clearInterval(loop); loop = 0; return; }
+    if (loop) return;
+    loop = setInterval(() => {
+      if (!audio || muted() || audio.state !== "running" || document.hidden) return;
+      const at = audio.currentTime + .02;
+      note(TUNE[beat % TUNE.length], at, .28, .05);
+      if (beat % 6 === 0) note(TUNE[beat % TUNE.length] / 2, at, 1.4, .06, "sine");
+      beat++;
+    }, 260);
+  }
+  function drum(seconds = 1.2) {
+    if (!audio || muted()) return;
+    const hits = Math.floor(seconds * 22);
+    for (let i = 0; i < hits; i++) note(70 + Math.random() * 40, audio.currentTime + i / 22, .06, .03 + .09 * i / hits, "square");
+    note(880, audio.currentTime + seconds, .5, .09);
+    note(110, audio.currentTime + seconds, .6, .12, "sawtooth");
+  }
+  // la voix de l'animateur : celle du navigateur, en français
+  const voiceOn = () => { try { return localStorage.getItem("pn_voice") === "on"; } catch (e) { return false; } };
+  const setVoice = on => { try { localStorage.setItem("pn_voice", on ? "on" : "off"); } catch (e) { /* non mémorisé */ } };
+  function say(text, force = false) {
+    if (!window.speechSynthesis || muted() || !(force || voiceOn())) return;
+    speechSynthesis.cancel();
+    const words = new SpeechSynthesisUtterance(String(text).replace(/[\p{Extended_Pictographic}\uFE0F\u200D«»]/gu, " "));
+    words.lang = "fr-FR";
+    words.voice = speechSynthesis.getVoices().find(v => v.lang.startsWith("fr")) || null;
+    words.rate = .98;
+    speechSynthesis.speak(words);
+  }
+  const hush = () => window.speechSynthesis?.cancel();
+  return {unlock, play, confetti, burst, countdown, climb, muted, setMuted, speaker, prime, music, drum, say, hush, voiceOn, setVoice, calm};
 })();
