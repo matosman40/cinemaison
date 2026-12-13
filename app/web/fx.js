@@ -7,7 +7,21 @@ const FX = (() => {
   const setMuted = off => { try { localStorage.setItem("pn_fx", off ? "off" : "on"); } catch (e) { /* non mémorisé */ } };
   // les navigateurs n'autorisent le son qu'après un toucher : à appeler depuis un bouton
   function unlock() {
+    // iPhone : sans cela, le bouton « silencieux » coupe aussi les effets
+    try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch (e) { /* non pris en charge */ }
     try { audio ||= new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch (e) { audio = null; }
+    prime(speaker);
+  }
+  // un lecteur unique : Safari ne laisse rejouer tout seul qu'un lecteur déjà lancé par un toucher
+  const speaker = new Audio();
+  const primed = new WeakSet();
+  const SILENCE = "data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQIAAAAAAA==";
+  function prime(player) {
+    if (primed.has(player) || player.getAttribute("src")) return;
+    primed.add(player);
+    player.src = SILENCE;
+    player.play().then(() => { if (player.getAttribute("src") === SILENCE) { player.pause(); player.removeAttribute("src"); } })
+      .catch(() => { primed.delete(player); player.removeAttribute("src"); });
   }
   // [fréquence, départ, durée, forme]
   const SOUNDS = {
@@ -19,6 +33,7 @@ const FX = (() => {
     win: [[523, 0, .14], [659, .14, .14], [784, .28, .14], [1047, .42, .45], [784, .62, .12], [1047, .74, .5]]};
   function play(name) {
     if (!audio || muted()) return;
+    if (audio.state !== "running") audio.resume().catch(() => {});      // après un appel ou un écran éteint
     for (const [freq, at, length, type = "triangle"] of SOUNDS[name] || []) {
       const osc = audio.createOscillator(), gain = audio.createGain(), start = audio.currentTime + at;
       osc.type = type;
@@ -74,5 +89,5 @@ const FX = (() => {
     };
     requestAnimationFrame(step);
   }
-  return {unlock, play, confetti, burst, countdown, climb, muted, setMuted};
+  return {unlock, play, confetti, burst, countdown, climb, muted, setMuted, speaker, prime};
 })();

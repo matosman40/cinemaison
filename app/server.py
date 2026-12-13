@@ -31,6 +31,7 @@ import planning
 import quiz
 import room
 import quiz_match
+import quiz_scores
 import purchases
 import ratings
 import shows
@@ -59,7 +60,7 @@ PUBLIC = {"/icon.png": "image/png", "/manifest.json": "application/manifest+json
 # aucune ressource externe en dehors des images
 CSP = ("default-src 'self'; img-src 'self' https: data:; object-src 'none'; "
        "base-uri 'none'; frame-src https://www.youtube-nocookie.com; "
-       "media-src https://*.itunes.apple.com; form-action 'self'; frame-ancestors 'none'")
+       "media-src https://*.itunes.apple.com data:; form-action 'self'; frame-ancestors 'none'")
 # nom propre à l'application : les cookies sont partagés par tous les ports du serveur
 COOKIE = "pn_session"
 STUDIO_COOKIE = "pn_studio"        # le Studio a sa propre session : elle n'ouvre rien d'autre
@@ -256,6 +257,8 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/api/studio/room":
             room.studio_room(q.get("code", ""))
             return self.reply(200, room.studio_view(room.screen(q.get("code", ""))))
+        if url.path == "/api/studio/ranking":
+            return self.reply(200, {"players": quiz_scores.ranking()})
         if url.path == "/api/studio/media":
             found = room.studio_picture(q.get("code", ""), q.get("what", ""))
             return self.image(*found) if found else self.reply(404, {"error": "image indisponible"})
@@ -292,6 +295,8 @@ class Handler(BaseHTTPRequestHandler):
             core._save("studio.json", {k: body[k] for k in ("modes", "each", "level", "seconds", "reveal", "family",
                                                              "answers", "decades", "countries", "worlds", "teams", "buzzer", "final") if k in body})
             return self.reply(200, room.studio_view(out))
+        if path == "/api/studio/profile":
+            return self.reply(200, quiz_scores.edit(body))
         actions = {"/api/studio/next": room.advance, "/api/studio/pause": room.pause,
                    "/api/studio/accept": room.accept, "/api/studio/kick": room.kick}
         if path not in actions and path != "/api/studio/close":
@@ -751,10 +756,11 @@ class Handler(BaseHTTPRequestHandler):
 PLAYER_FILES = ("/app.css", "/quiz.css", "/fx.js", "/quizui.js", "/quizmedia.js", "/play.js", "/studio.js", "/studio.css",
                 "/qr.js", "/font.woff2", "/icon.png")
 PLAYER_GET = ("/api/play/peek", "/api/play/state", "/api/play/media",
-              "/api/studio/session", "/api/studio/room", "/api/studio/media")
+              "/api/studio/session", "/api/studio/room", "/api/studio/media",
+              "/api/studio/ranking")
 PLAYER_POST = ("/api/play/join", "/api/play/answer", "/api/play/buzz", "/api/play/joker", "/api/play/choices",
                "/api/studio/login", "/api/studio/logout", "/api/studio/room", "/api/studio/next", "/api/studio/pause",
-               "/api/studio/accept", "/api/studio/kick", "/api/studio/close")
+               "/api/studio/accept", "/api/studio/kick", "/api/studio/close", "/api/studio/profile")
 
 
 class PlayHandler(Handler):

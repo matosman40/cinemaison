@@ -38,6 +38,7 @@ téléchargés chaque semaine, pour un usage personnel uniquement. Information c
   - Réponses au choix de chaque joueur (écrire le titre rapporte le double, ou afficher les propositions), toujours avec propositions, ou toujours à écrire. Accents, petites fautes et articles oubliés acceptés.
   - Par époques : avant 1980, années 80, 90, 2000, 2010, 2020 (une ou plusieurs).
   - Par univers (dessins animés, manga, Disney, Pixar, Ghibli/Miyazaki, films cultes) et par pays d'origine.
+- **Profils et classement** : les points des parties jouées sur téléphone s'additionnent par prénom ; classement général et du mois, renommer ou fusionner, supprimer.
   - De 1 à 6 joueurs sur le même écran, ou jusqu'à 12 avec leurs téléphones (QR code) : équipes, buzzer, niveau enfant, jokers et manche finale.
   - Les questions déjà vues passent après les autres, et une question ratée peut être signalée pour ne plus revenir.
   - Hors de la maison : [`docker-compose.cloudflare.yml`](docker-compose.cloudflare.yml) ajoute un tunnel Cloudflare gratuit (sans compte ni domaine). Seul le quiz est exposé (page des joueurs et Studio) ; son adresse change à chaque redémarrage et le QR code la suit.

@@ -11,6 +11,7 @@ import urllib.parse
 
 import quiz
 import quiz_match
+import quiz_scores
 import relay
 import tunnel
 
@@ -75,6 +76,7 @@ def _correct(q, player, value):
 def _award(room, player, base):
     q = _question(room)
     player["win"] = True
+    player["good"] += 1
     player["streak"] += 1
     factor = 3 if player["streak"] >= 5 else 2 if player["streak"] >= 3 else 1      # les séries multiplient les points
     player["gained"] += base * factor * (2 if q.get("double") else 1)
@@ -133,6 +135,15 @@ def _miss(room, player):
     room["version"] += 1
 
 
+def _keep(room):
+    """La partie est finie : les points rejoignent les profils."""
+    rows = [{**row, "good": p["good"]} for row, p in zip(_ranking(room), sorted(room["players"].values(), key=lambda p: -p["score"]))]
+    try:
+        quiz_scores.record(rows, len(room["questions"]))
+    except OSError:
+        pass                                             # disque plein : la partie se termine quand même
+
+
 def _step(room):
     """Passe à l'étape suivante : question, réponse, question… puis le classement."""
     if room["phase"] == "lobby":
@@ -146,6 +157,7 @@ def _step(room):
             _ask(room, room["n"] + 1)
         else:
             _move(room, "end")
+            _keep(room)
 
 
 def _tick(room):
@@ -233,6 +245,8 @@ def _screen(code, room):
         if q.get("free") and room["both"]:
             q["both"] = True
         out["question"] = q
+    if room["phase"] == "end":
+        out["general"] = quiz_scores.ranking()[:10]
     return out
 
 
@@ -320,7 +334,9 @@ def peek(code):
     """Avant de s'inscrire : la partie se joue-t-elle par équipes ?"""
     with lock:
         room = _guess(code)
-        return {"teams": list(TEAMS) if room["teams"] else None, "suggest": _smaller(room)}
+        here = {p["name"].casefold() for p in room["players"].values()}
+        return {"teams": list(TEAMS) if room["teams"] else None, "suggest": _smaller(room),
+                "known": [n for n in quiz_scores.names() if n.casefold() not in here]}
 
 
 def join(body):
@@ -337,7 +353,7 @@ def join(body):
         team = body.get("team") if body.get("team") in (0, 1) else _smaller(room)
         room["players"][token] = {"name": name, "score": 0, "streak": 0, "pick": None, "win": False, "gained": 0,
                                   "junior": bool(body.get("junior")), "remote": bool(body.get("remote")), "team": team if room["teams"] else None,
-                                  "half": 1, "thief": 1, "steal": False, "locked": False, "hidden": [], "hinted": False, "listed": False,
+                                  "half": 1, "thief": 1, "steal": False, "locked": False, "hidden": [], "hinted": False, "listed": False, "good": 0,
                                   "before": 0}
         room["version"] += 1
         return {"token": token}
@@ -383,6 +399,10 @@ def view(code, token):
                 out.update(answer=q["answer"], title=q["title"], win=me["win"], gained=me["gained"])
                 if _writes(q, me):
                     out.pop("answer")
+        if room["phase"] in ("lobby", "end"):
+            out["profile"] = quiz_scores.profile(me["name"])
+        if room["phase"] == "end":
+            out["general"] = quiz_scores.ranking()[:10]
         if room["phase"] in ("reveal", "end"):
             out["ranking"] = [{k: r[k] for k in ("name", "score", "rank", "team")} for r in ranking]
         return out

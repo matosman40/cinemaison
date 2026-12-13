@@ -59,6 +59,7 @@ function home(message = "") {
 async function load() {
   try { session = await call("/api/studio/session"); } catch (e) { return show(note("Serveur injoignable."), button("Réessayer", "wide", load)); }
   if (!session.logged) return home();
+  if (location.hash === "#classement") return ranking();
   settings = {...BASE, ...session.settings};
   for (const key of ["decades", "countries", "worlds"]) settings[key] = [...settings[key]];
   setup();
@@ -127,7 +128,7 @@ function setup(message = "") {
   const warn = el("p", {className: "studioError", textContent: message});
   const go = button("Créer la partie", "wide pri", create);
   const resume = (session.rooms || []).map(r => button(`Reprendre la partie ${r.code} (${r.players} joueur${r.players > 1 ? "s" : ""})`, "wide",
-    () => open(r.code)));
+    () => { FX.unlock(); open(r.code); }));
   show(el("header", {}, el("h1", {textContent: "Studio Quiz"}),
       button("Quitter", "", async () => {
         if (session.admin) return location.assign("/");
@@ -136,6 +137,7 @@ function setup(message = "") {
         home();
       })),
     ...resume,
+    button("🏆 Classement des joueurs", "wide", () => ranking()),
     session.admin ? remoteAccess() : "",
     el("h4", {textContent: "Préréglages"}),
     el("div", {className: "presets"}, ...PRESETS.map(([label, values]) => button(label, "", () => {
@@ -172,6 +174,41 @@ function setup(message = "") {
       go.textContent = "Créer la partie";
     }
   }
+}
+
+/* ---------- le classement et les profils ---------- */
+async function ranking(by = "points", players) {
+  stop();
+  if (location.hash) history.replaceState(null, "", location.pathname);
+  try { players ||= (await call("/api/studio/ranking")).players; } catch (e) { return e.status === 401 ? load() : setup(e.message); }
+  const back = async () => {
+    try { session = await call("/api/studio/session"); } catch (e) { /* on garde la liste connue */ }
+    settings = {...BASE, ...session.settings};
+    for (const key of ["decades", "countries", "worlds"]) settings[key] = [...settings[key]];
+    setup();
+  };
+  const tabs = el("div", {className: "seg", role: "group"}, ...[["points", "Depuis toujours"], ["month", "Ce mois-ci"]].map(([key, label]) => {
+    const b = button(label, "", () => ranking(key, players));
+    b.setAttribute("aria-pressed", key === by);
+    return b;
+  }));
+  const rows = players.filter(p => by === "points" || p.month != null).sort((a, b) => b[by] - a[by]);
+  const change = async (name, action, to) => {
+    try { ranking(by, (await call("/api/studio/profile", {name, action, to})).players); } catch (e) { alert(e.message); }
+  };
+  show(el("header", {}, el("h1", {textContent: "🏆 Classement"}), button("Retour", "", back)), tabs,
+    rows.length ? el("ol", {className: "profiles"}, ...rows.map((p, i) => el("li", {},
+      el("span", {className: "place", textContent: ["🥇", "🥈", "🥉"][i] || i + 1}),
+      el("div", {}, el("b", {textContent: p.name}), el("small", {textContent:
+        `${p.games} partie${p.games > 1 ? "s" : ""}, ${p.wins} victoire${p.wins > 1 ? "s" : ""}, ${p.rate} % de bonnes réponses, record ${p.best}`})),
+      el("strong", {textContent: p[by]}),
+      el("div", {className: "profileTools"},
+        button("Renommer", "", () => {
+          const to = prompt("Nouveau prénom. Un prénom déjà classé additionne les deux profils.", p.name);
+          if (to && to !== p.name) change(p.name, "rename", to);
+        }),
+        button("Supprimer", "", () => { if (confirm(`Supprimer ${p.name} et ses points ?`)) change(p.name, "delete"); }))))) :
+      note(by === "month" ? "Personne n'a encore joué ce mois-ci." : "Le classement se remplit à la fin des parties jouées sur téléphone."));
 }
 
 /* ---------- l'écran de la partie ---------- */
@@ -304,7 +341,7 @@ function question(d) {
   const {bar, pause} = controls(button("Afficher la réponse", "wide", () => send("next")));
   if (q.double && !game.double) FX.burst("Finale ×2");
   game.double = q.double;
-  const media = mediaNode(q, q.level, false, true);
+  let media = mediaNode(q, q.level, false, true);
   show(...head(d), chips, media, clock, buzzed, pad.node, status, bar);
   let holder = "", paused = false;
   return now => {
@@ -314,11 +351,17 @@ function question(d) {
       holder = now.buzz;
       // pendant qu'un joueur répond, on coupe le son pour l'entendre
       if (holder) { media.querySelector("audio")?.pause(); FX.play("joker"); FX.burst(holder); }
+      else if (!now.paused) media.querySelector("audio")?.play().catch(() => {});         // mauvaise réponse : la musique reprend
     }
     buzzed.textContent = holder ? `🔔 ${holder} répond` : now.buzzer ? "Au premier qui buzze !" : "";
     if (now.paused !== paused) {
       paused = now.paused;
       if (paused) { media.querySelector("audio")?.pause(); media.querySelector("iframe")?.remove(); }
+      else {                                  // à la reprise, l'extrait et la musique reviennent
+        const again = mediaNode(q, q.level, false, true);
+        media.replaceWith(again);
+        media = again;
+      }
     }
     pause.textContent = now.paused ? "▶ Reprendre" : "⏸ Pause";
     status.textContent = now.paused ? "Partie en pause" : "";
@@ -373,6 +416,7 @@ function end(d) {
   }
   show(el("p", {className: "quizWait", textContent: "🏆"}), el("p", {className: "quizScore", textContent: title}),
     d.teams ? teamBoard(d.teams) : "", board(d.players),
+    el("h4", {textContent: "Classement général"}), board(d.general.map(r => ({name: r.name, rank: r.rank, score: r.points}))),
     el("div", {className: "studioBar"}, button("Nouvelle partie", "wide pri", async () => { await send("close"); leave(); })));
   FX.play("win");
   FX.confetti(150);

@@ -282,7 +282,7 @@ def story_question(x, pool):
 def safely(job):
     try:
         return job()
-    except (RuntimeError, KeyError, ValueError, TypeError):
+    except (RuntimeError, KeyError, ValueError, TypeError, AttributeError, IndexError):
         return None
 
 

@@ -45,13 +45,21 @@ function join(message = "") {
   const profile = pick([[true, "🧒 Enfant"], [false, "🧑 Grand"]], false);
   const teams = el("div");
   const where = pick([[false, "📺 Je vois l'écran"], [true, "🌍 Je suis loin"]], false);
+  const known = el("div", {className: "knownPlayers"});
+  try { name.value = localStorage.getItem("pn_play_name") || ""; } catch (e) { /* navigation privée */ }
   let team = null;
   const look = async () => {
     team = null;
     teams.replaceChildren();
+    known.replaceChildren();
     if (number.value.length < 4) return;
     try {
       const d = await call("/api/play/peek?code=" + encodeURIComponent(number.value));
+      known.replaceChildren(...d.known.map(n => {
+        const b = el("button", {type: "button", textContent: n});
+        b.onclick = () => { name.value = n; };
+        return b;
+      }));
       if (d.teams) {
         team = pick(d.teams.map((n, i) => [i, ["🔴", "🔵"][i] + " " + n]), d.suggest);
         teams.replaceChildren(el("p", {className: "playNote", textContent: "Ton équipe"}), team);
@@ -60,7 +68,7 @@ function join(message = "") {
   };
   number.onchange = look;
   const form = el("form", {}, el("h1", {textContent: "🎬 Quiz"}), el("p", {className: "playNote", textContent: message}),
-    number, name, el("p", {className: "playNote", textContent: "Enfant : moins de réponses proposées."}), profile,
+    number, known, name, el("p", {className: "playNote", textContent: "Enfant : moins de réponses proposées."}), profile,
     el("p", {className: "playNote", textContent: "Loin de l'écran : images, extraits et musiques arrivent sur ton téléphone."}), where, teams,
     el("button", {className: "wide pri", textContent: "Rejoindre"}),
     el("p", {className: "playNote"}, el("a", {className: "playStudio", href: "/studio", textContent: "Créer une partie (organisateur)"})));
@@ -70,7 +78,10 @@ function join(message = "") {
     try {
       const d = await call("/api/play/join", {code: number.value.trim(), name: name.value, junior: profile.value, remote: where.value, team: team?.value});
       me = {code: number.value.trim(), token: d.token};
-      try { localStorage.setItem("pn_play", JSON.stringify(me)); } catch (x) { /* voir plus haut */ }
+      try {
+        localStorage.setItem("pn_play", JSON.stringify(me));
+        localStorage.setItem("pn_play_name", name.value.trim());
+      } catch (x) { /* voir plus haut */ }
       poll();
     } catch (err) { form.querySelector(".playNote").textContent = err.message; }
   };
@@ -111,11 +122,15 @@ function draw(d) {
   const head = el("div", {className: "playHead"}, el("b", {textContent: ["🔴 ", "🔵 "][d.team] ?? ""}, d.name), el("span", {textContent: d.score + " pts"}));
   if (d.phase === "lobby")
     return root.replaceChildren(head, el("p", {className: "quizWait", textContent: "🍿"}),
-      el("p", {className: "playNote", textContent: "Tu es dans la partie. Regarde l'écran principal."}));
+      el("p", {className: "playNote", textContent: "Tu es dans la partie. Regarde l'écran principal."}),
+      d.profile ? el("p", {className: "playNote", textContent:
+        `Ton total : ${d.profile.points} points, ${d.profile.rank}${d.profile.rank === 1 ? "er" : "e"} au classement.`}) : "");
   if (d.phase === "end")
     return root.replaceChildren(head, el("p", {className: "quizWait", textContent: d.rank === 1 ? "🏆" : "🎉"}),
       el("p", {className: "quizScore", textContent: d.rank === 1 ? "Tu as gagné !" : `Tu finis ${d.rank}e`}),
-      d.teams ? teamBoard(d.teams) : "", board(d.ranking, d.name));
+      d.teams ? teamBoard(d.teams) : "", board(d.ranking, d.name),
+      el("h2", {textContent: "Classement général"}),
+      board(d.general.map(r => ({name: r.name, rank: r.rank, score: r.points})), d.profile?.name));
   const revealed = d.phase === "reveal";
   // l'extrait ou la musique ne repartent pas à chaque réaffichage : le même bloc reste en place
   const mediaKey = d.n + d.phase;

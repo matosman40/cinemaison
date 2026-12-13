@@ -957,6 +957,36 @@ def main():
     assert rows["Ana"]["score"] > 200 >= rows["Bob"]["score"] > 100, rows
     assert room.view(code, bob["token"])["answer"] == q["answer"]
     room.close(code)
+    # profils : les points restent d'une partie à l'autre, et le classement se corrige
+    import quiz_scores
+    core._save("quiz_players.json", {})
+    for round_ in range(2):
+        game = room.create({"mode": "tv", "each": 3, "level": "normal"})["code"]
+        a, b = room.join({"code": game, "name": "Ana"}), room.join({"code": game, "name": "bob " if round_ else "Bob"})
+        assert room.view(game, a["token"])["profile"] is None or round_
+        room.advance({"code": game, "phase": "lobby", "n": 0})
+        for n in range(3):
+            room.answer({**a, "code": game, "n": n, "choice": room.rooms[game]["questions"][n]["answer"]})
+            room.answer({**b, "code": game, "n": n, "choice": (room.rooms[game]["questions"][n]["answer"] + 1) % 4})
+            phase = room.advance({"code": game, "phase": "reveal", "n": n})["phase"]
+        assert phase == "end"
+        assert room.screen(game)["general"][0]["name"] == "Ana" and room.view(game, b["token"])["profile"]["games"] == round_ + 1
+        assert "Ana" in room.peek(room.create({"mode": "tv", "each": 3, "level": "normal"})["code"])["known"]
+    ana, bob = quiz_scores.ranking()
+    assert (ana["games"], ana["wins"], ana["rate"], ana["rank"], ana["month"]) == (2, 2, 100, 1, ana["points"]), ana
+    assert (bob["games"], bob["wins"], bob["points"], bob["rank"]) == (2, 0, 0, 2), bob
+    total = ana["points"]
+    merged = quiz_scores.edit({"action": "rename", "name": "bob", "to": "ana"})["players"]
+    assert len(merged) == 1 and (merged[0]["games"], merged[0]["points"]) == (4, total), merged
+    assert not quiz_scores.edit({"action": "delete", "name": "Ana"})["players"]
+    for bad in ({"action": "delete", "name": "Ana"}, {"action": "rename", "name": "x", "to": ""}):
+        try:
+            quiz_scores.edit(bad)
+            raise AssertionError(bad)
+        except RuntimeError:
+            pass
+    assert "quiz_players.json" in __import__("household").FILES
+    room.rooms.clear()
     # buzzer et vol de points
     code = room.create({"mode": "tv", "each": 3, "level": "normal", "buzzer": True})["code"]
     a, b = room.join({"code": code, "name": "A"}), room.join({"code": code, "name": "B"})
@@ -1321,7 +1351,7 @@ def main():
               "/api/play/peek", "/api/play/buzz", "/api/play/joker", "/api/play/media", "/api/play/choices",
               "/api/studio/session", "/api/studio/room", "/api/studio/media",          # le Studio a son propre code,
               "/api/studio/login", "/api/studio/logout", "/api/studio/next", "/api/studio/pause",    # vérifié plus haut
-              "/api/studio/accept", "/api/studio/kick", "/api/studio/close", "/api/studio/", "/api/studio/code"}  # joueurs du quiz : code et jeton
+              "/api/studio/accept", "/api/studio/kick", "/api/studio/close", "/api/studio/", "/api/studio/code", "/api/studio/ranking", "/api/studio/profile"}  # joueurs du quiz : code et jeton
     for path in routes:
         if path in public:
             continue

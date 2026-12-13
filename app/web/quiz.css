@@ -214,3 +214,13 @@ dialog.quizMode{height:100dvh;max-height:100dvh;border-radius:0;padding-top:env(
 .chips button[aria-pressed=true]{background:var(--text);color:var(--bg)}
 .showChoices{margin-top:4px}
 .listNote{margin:6px 0 0;text-align:center;font-size:14px;color:var(--mut)}
+.knownPlayers{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+.knownPlayers button{min-height:38px;padding:0 14px;border-radius:999px;background:var(--raised)}
+.profiles{list-style:none;margin:12px 0;padding:0;display:grid;gap:8px}
+.profiles li{display:grid;grid-template-columns:36px 1fr auto;align-items:center;gap:4px 10px;padding:12px;border-radius:14px;background:var(--raised)}
+.profiles .place{font-size:20px;text-align:center}
+.profiles b{display:block;overflow-wrap:anywhere}
+.profiles small{color:var(--mut)}
+.profiles strong{font-size:20px}
+.profileTools{grid-column:2 / -1;display:flex;gap:8px}
+.profileTools button{min-height:32px;padding:0 10px;font-size:13px;background:transparent;color:var(--mut)}

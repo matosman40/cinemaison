@@ -22,9 +22,10 @@ $("#sheet").addEventListener("close", stopQuiz);
 $("#quizBtn").onclick = () => quizSetup();
 $("#studioBtn").onclick = () => location.assign("/studio");
 addEventListener("message", e => {
-  if (!quizTube?.frame || e.source !== quizTube.frame.contentWindow) return;
+  if (e.origin !== EMBED || !quizTube?.frame || e.source !== quizTube.frame.contentWindow) return;
   let d;
   try { d = JSON.parse(e.data); } catch (x) { return; }
+  if (d.event === "onError") return quizTube.failed();
   const state = d.event === "onStateChange" ? d.info : d.info?.playerState;
   // la fin est coupée pour que YouTube n'affiche pas ses suggestions, qui donnent le titre
   if (state === 1 && !quizTube.timer) quizTube.timer = setTimeout(quizTube.over, quizTube.seconds * 1000);
@@ -141,6 +142,7 @@ function quizSetup() {
     together, survival, fixed,
     setting("family", "Pour toute la famille"), setting("timer", "Chrono par question"),
     toggle("Effets sonores", !FX.muted(), value => FX.setMuted(!value)),
+    button("🏆 Classement des joueurs", "wide", () => location.assign("/studio#classement")),
     el("div", {className: "quizFoot"}, go));
   paint();
 }
@@ -163,7 +165,8 @@ function quizClip(q) {
       src: `${EMBED}/embed/${encodeURIComponent(v.key)}?autoplay=1&mute=${quiz.sound ? 0 : 1}&playsinline=1&controls=0` +
         `&disablekb=1&fs=0&rel=0&iv_load_policy=3&enablejsapi=1&hl=fr&start=${v.start}&end=${v.start + rules.clip + 1}`});
     frame.onload = () => frame.contentWindow?.postMessage(JSON.stringify({event: "listening", id: 1}), EMBED);
-    quizTube = {frame, stage, timer: 0, seconds: rules.clip, over: () => { stopClip(); stage.append(replay()); }};
+    quizTube = {frame, stage, timer: 0, seconds: rules.clip, over: () => { stopClip(); stage.append(replay()); },
+      failed: () => { if (n + 1 < q.videos.length) { n++; play(); } }};
     stage.replaceChildren(el("div", {className: "player quizFrame"}, frame));
     sound.textContent = quiz.sound ? "🔊 Son activé" : "🔇 Activer le son";
     sound.className = quiz.sound ? "" : "pri";
@@ -230,6 +233,7 @@ const announceFinale = (q, previous) => { if (q.double && !previous?.double) { F
 /* ---------- partie sur cet appareil ---------- */
 async function quizStart() {
   FX.unlock();
+  FX.prime(player);               // pour que la première musique parte toute seule
   stopQuiz();
   const ticket = quizTicket;
   waiting();
