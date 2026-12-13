@@ -14,6 +14,7 @@ import urllib.request
 
 import cache
 import categories
+import connections
 import core
 import discover
 import evening
@@ -506,7 +507,14 @@ class Handler(BaseHTTPRequestHandler):
                 set_password(str(body.get("new", "")))
                 self.login()
             elif self.path == "/api/test":
-                self.reply(200, core.check_services())
+                self.reply(200, connections.check(str(body.get("only", ""))))
+            elif self.path == "/api/sync":
+                result = connections.sync()
+                if core.config()["plex_token"]:
+                    started = background()
+                    result.append({"id": "scan", "name": "Analyse de la bibliothèque", "ok": True,
+                                   "info": "lancée" if started else "déjà en cours"})
+                self.reply(200, result)
             elif self.path == "/api/recycle":
                 self.reply(200, {"path": core.recycle_bin(body["app"], str(body["path"]).strip())})
             elif self.path == "/api/detect":

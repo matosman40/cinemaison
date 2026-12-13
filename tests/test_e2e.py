@@ -717,6 +717,20 @@ def main():
         assert [i["from"] for i in found["items"]][-1] == "JDownloader" and found["items"][-1]["note"] == "reste 1:01", found
     finally:
         core.request, core.arr_client = real_request, real_arr
+    import connections
+    got = {t["id"]: t for t in connections.check()}
+    assert set(got) == set(connections.NAMES) and got["youtube"]["ok"] is None, got
+    old_key, old_request = core.config()["youtube_key"], core.request
+    def refuse(*a, **k):
+        raise RuntimeError("refus de SECRETKEY123")
+    core.save_config({"youtube_key": "SECRETKEY123"})
+    core.request = refuse
+    try:
+        (yt,) = connections.check("youtube")
+        assert yt["ok"] is False and "SECRETKEY123" not in yt["info"], yt
+    finally:
+        core.request = old_request
+        core.save_config({"youtube_key": old_key})
     saved = household.backup()
     assert "auth.json" not in saved["files"] and "config.json" in saved["files"]
     saved["files"]["config.json"]["live"] = True

@@ -2338,8 +2338,34 @@ $("#setupHome button").onclick = () => open_("settings");
 document.querySelectorAll("[data-browse]").forEach(b => b.onclick = guard(() => browse(b.dataset.browse, $("#bin-" + b.dataset.browse).value)));
 $("#test").onclick = guard(async () => {
   if (!await save()) return;
+  $("#status").replaceChildren(el("p", {className: "mut", textContent: "Test en cours…"}));
   const list = await api("/api/test", {});
-  $("#status").replaceChildren(...list.map(t => el("p", {className: "server" + (t.ok ? " yes" : " no"), textContent: `${t.name} : ${t.info}`})));
+  svcStates(list);
+  const bad = list.filter(t => t.ok === false), fine = list.filter(t => t.ok).length;
+  $("#status").replaceChildren(el("p", {className: "server " + (bad.length ? "no" : "yes"),
+    textContent: `${pl(fine, "connexion")} en ordre, ${pl(bad.length, "en échec", "en échec")}`}),
+    ...bad.map(t => el("p", {className: "why", textContent: `${t.name} : ${t.info}`})));
+});
+function svcStates(list) {
+  for (const t of list) {
+    const state = document.querySelector(`.svc[data-svc="${t.id}"] .svcState`);
+    if (!state) continue;
+    state.className = "svcState server" + (t.ok === true ? " yes" : t.ok === false ? " no" : "");
+    state.textContent = t.info;
+  }
+}
+document.querySelectorAll("[data-test]").forEach(b => b.onclick = guard(async () => {
+  if (!await save()) return;
+  svcStates([{id: b.dataset.test, ok: null, info: "Test en cours…"}]);
+  svcStates(await api("/api/test", {only: b.dataset.test}));
+}));
+$("#syncNow").onclick = guard(async () => {
+  if (!await save()) return;
+  $("#status").replaceChildren(el("p", {className: "mut", textContent: "Synchronisation en cours, cela peut prendre une ou deux minutes…"}));
+  const list = await api("/api/sync", {});
+  svcStates(list);
+  $("#status").replaceChildren(...list.map(t => el("p", {className: "server" + (t.ok ? " yes" : t.ok === false ? " no" : ""), textContent: `${t.name} : ${t.info}`})));
+  refresh();
 });
 $("#diag").onclick = guard(async () => {
   sheet(el("div", {className: "gap"}), el("p", {className: "mut", textContent: "Diagnostic en cours…"}));
@@ -2358,9 +2384,6 @@ $("#ntfyNew").onclick = () => {
   const code = [...crypto.getRandomValues(new Uint8Array(10))].map(b => b.toString(36)).join("");
   $("[name=ntfy_url]").value = "https://ntfy.sh/nettoyeur-" + code;
 };
-$("#ntfyTest").onclick = guard(async () => {
-  if (await save()) toast((await api("/api/notify-test", {})).ok ? "Notification envoyée" : "Échec, vérifie l'adresse");
-});
 $("#filter").oninput = e => {
   for (const l of $("#providers").children) l.hidden = !l.textContent.toLowerCase().includes(e.target.value.toLowerCase());
 };

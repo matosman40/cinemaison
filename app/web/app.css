@@ -428,3 +428,9 @@ details.offers summary::-webkit-details-marker{display:none}
 details.offers summary::after{content:"＋";opacity:.6}
 details.offers[open] summary::after{content:"－"}
 details.offers{margin-top:12px}
+details.svc{border-top:1px solid var(--line);padding:2px 0 4px}
+details.svc summary{cursor:pointer;min-height:46px;display:flex;flex-direction:column;justify-content:center;font-weight:600;list-style:none}
+details.svc summary::-webkit-details-marker{display:none}
+.svcState{font-weight:400;font-size:13px;color:var(--mut);overflow-wrap:anywhere}
+.svcState:empty{display:none}
+#conn #status{margin-bottom:8px}

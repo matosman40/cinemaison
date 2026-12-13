@@ -229,6 +229,69 @@
 <section id="settings" class="view" hidden>
   <header><h1>Réglages</h1></header>
 <form id="form" autocomplete="off">
+  <details class="panel" id="conn"><summary>Connexions et clés</summary>
+    <button type="button" class="wide" id="test">Enregistrer et tout tester</button>
+    <button type="button" class="wide" id="syncNow">Synchroniser maintenant</button>
+    <button type="button" class="wide" id="detect">Détecter automatiquement</button>
+    <div id="status"></div>
+    <details class="svc" data-svc="plex"><summary><span>Plex</span><span class="svcState"></span></summary>
+      <label class="f">URL Plex</label><input type="url" name="plex_url" placeholder="http://192.168.1.10:32400" aria-label="URL Plex">
+      <label class="f">Token Plex</label><input type="password" name="plex_token" autocomplete="new-password" aria-label="Token Plex">
+      <button type="button" class="wide" data-test="plex">Enregistrer et tester</button>
+    </details>
+    <details class="svc" data-svc="radarr"><summary><span>Radarr</span><span class="svcState"></span></summary>
+      <label class="f">URL Radarr</label><input type="url" name="radarr_url" placeholder="http://192.168.1.10:7878" aria-label="URL Radarr">
+      <label class="f">Clé API Radarr</label><input type="password" name="radarr_key" autocomplete="new-password" aria-label="Clé API Radarr">
+      <button type="button" class="wide" data-test="radarr">Enregistrer et tester</button>
+    </details>
+    <details class="svc" data-svc="sonarr"><summary><span>Sonarr</span><span class="svcState"></span></summary>
+      <label class="f">URL Sonarr</label><input type="url" name="sonarr_url" placeholder="http://192.168.1.10:8989" aria-label="URL Sonarr">
+      <label class="f">Clé API Sonarr</label><input type="password" name="sonarr_key" autocomplete="new-password" aria-label="Clé API Sonarr">
+      <button type="button" class="wide" data-test="sonarr">Enregistrer et tester</button>
+    </details>
+    <details class="svc" data-svc="tmdb"><summary><span>TMDB (images, résumés, offres)</span><span class="svcState"></span></summary>
+      <label class="f">Clé API TMDB (à saisir une fois)</label><input type="password" name="tmdb_key" autocomplete="new-password" aria-label="Clé API TMDB (à saisir une fois)">
+      <label class="f">Pays</label><input name="region" aria-label="Pays">
+      <button type="button" class="wide" data-test="tmdb">Enregistrer et tester</button>
+    </details>
+    <details class="svc" data-svc="trakt" id="traktBox"><summary><span>Trakt (films et séries vus)</span><span class="svcState"></span></summary>
+      <p class="mut">Crée une application gratuite sur trakt.tv/oauth/applications/new avec l'adresse de redirection urn:ietf:wg:oauth:2.0:oob, copie son Client ID ici, puis touche Connecter.</p>
+      <label class="f">Client ID</label><input type="text" name="trakt_id" autocapitalize="off" spellcheck="false" aria-label="Client ID">
+      <label class="f">Client Secret (s'il y en a un)</label><input type="password" name="trakt_secret" autocomplete="new-password" aria-label="Client Secret">
+      <label class="sw">Nettoyage : un film vu sur Trakt compte comme vu<input type="checkbox" name="trakt_clean"></label>
+      <button type="button" class="wide" id="traktConnect">Connecter Trakt</button>
+      <div id="traktState"></div>
+      <button type="button" class="wide" data-test="trakt">Enregistrer et tester</button>
+    </details>
+    <details class="svc" data-svc="youtube"><summary><span>YouTube (extraits, théories)</span><span class="svcState"></span></summary>
+      <p class="mut">Sans clé, les fiches ouvrent la recherche dans YouTube. Clé gratuite : sur console.cloud.google.com, crée un projet, active « YouTube Data API v3 », puis crée une clé d'API.</p>
+      <label class="f">Clé API YouTube</label><input type="password" name="youtube_key" autocomplete="new-password" aria-label="Clé API YouTube">
+      <button type="button" class="wide" data-test="youtube">Enregistrer et tester</button>
+    </details>
+    <details class="svc" data-svc="omdb"><summary><span>OMDb (Rotten Tomatoes, Metacritic)</span><span class="svcState"></span></summary>
+      <p class="mut">Clé gratuite sur omdbapi.com (rubrique « API Key »), à activer depuis l'e-mail reçu.</p>
+      <label class="f">Clé OMDb</label><input type="password" name="omdb_key" autocomplete="new-password" aria-label="Clé OMDb">
+      <button type="button" class="wide" data-test="omdb">Enregistrer et tester</button>
+    </details>
+    <details class="svc" data-svc="jdownloader"><summary><span>JDownloader</span><span class="svcState"></span></summary>
+      <p class="mut">Dans JDownloader, Réglages &gt; Paramètres avancés, active « RemoteAPI: Deprecated Api Enabled », puis ouvre le port 3128 du conteneur.</p>
+      <label class="f">Adresse de JDownloader</label><input type="url" name="jd_url" placeholder="http://192.168.1.10:3128" aria-label="Adresse de JDownloader">
+      <button type="button" class="wide" data-test="jdownloader">Enregistrer et tester</button>
+    </details>
+    <details class="svc" data-svc="ntfy"><summary><span>Notifications (ntfy)</span><span class="svcState"></span></summary>
+      <p class="mut">Installe l'application gratuite ntfy, abonne-toi à un sujet, puis colle son adresse ici. Choisis un nom long et secret.</p>
+      <label class="f">Adresse du sujet</label><input type="url" name="ntfy_url" placeholder="https://ntfy.sh/nettoyeur-x8k2p9" aria-label="Adresse du sujet">
+      <button type="button" class="wide" id="ntfyNew">Proposer une adresse secrète</button>
+      <button type="button" class="wide" data-test="ntfy">Enregistrer et tester</button>
+    </details>
+    <details class="svc" data-svc="tv"><summary><span>Programme TV</span><span class="svcState"></span></summary>
+      <label class="f">Fichier XMLTV (vide = XML TV Fr)</label><input type="url" name="tv_url" placeholder="https://…" aria-label="Fichier XMLTV (vide = XML TV Fr)">
+      <button type="button" class="wide" data-test="tv">Enregistrer et tester</button>
+    </details>
+    <details class="svc" data-svc="news"><summary><span>Actualités</span><span class="svcState"></span></summary>
+        <button type="button" class="wide" data-test="news">Enregistrer et tester</button>
+    </details>
+  </details>
   <div class="panel">
     <label class="sw">Analyser automatiquement<input type="checkbox" name="auto"></label>
     <label class="f">Fréquence</label>
@@ -246,22 +309,10 @@
     <details><summary>Autres plateformes</summary>
       <input id="filter" placeholder="Filtrer : TF1, Arte…"><div class="list" id="providers"></div></details>
   </div>
-  <details class="panel"><summary>Notes Rotten Tomatoes et Metacritic</summary>
-    <p class="mut">Crée une clé gratuite sur omdbapi.com (rubrique « API Key », 1000 demandes par jour), active-la depuis l'e-mail reçu, puis colle-la ici. AlloCiné ne fournit pas ses notes : la fiche propose un lien vers sa page.</p>
-    <input type="password" name="omdb_key" placeholder="Clé OMDb" autocomplete="new-password" aria-label="Clé OMDb">
-  </details>
-  <details class="panel"><summary>Vidéos YouTube (lore, théories, actus)</summary>
-    <p class="mut">Sans clé, les fiches ouvrent la recherche dans YouTube. Avec une clé gratuite, les vidéos s'affichent ici : sur console.cloud.google.com, crée un projet, active « YouTube Data API v3 », puis crée une clé d'API.</p>
-    <input type="password" name="youtube_key" placeholder="Clé API YouTube" autocomplete="new-password" aria-label="Clé API YouTube">
-  </details>
-  <details class="panel"><summary>Actualités et achats Apple TV</summary>
+  <details class="panel"><summary>Achats Apple TV</summary>
     <label class="f">Flux d'actualités (une adresse par ligne, 6 au maximum)<textarea name="news_feeds" rows="3" spellcheck="false"></textarea></label>
     <label class="sw">Supprimer du serveur les films achetés sur Apple TV<input type="checkbox" name="purchases_delete"></label>
     <p class="mut">Ces films sont alors traités comme les autres : simulation, délai de grâce et protections s'appliquent. Les séries achetées ne sont jamais supprimées pour ce motif.</p>
-  </details>
-  <details class="panel"><summary>JDownloader</summary>
-    <p class="mut">Pour voir ses téléchargements ici : dans JDownloader, Réglages > Paramètres avancés, active « RemoteAPI: Deprecated Api Enabled », ouvre le port 3128 du conteneur, puis saisis l'adresse.</p>
-    <input type="url" name="jd_url" placeholder="http://192.168.1.10:3128" aria-label="Adresse de JDownloader">
   </details>
   <details class="panel"><summary>Sauvegarde</summary>
     <p class="mut">Le fichier contient tes réglages, tes listes et tes clés d'accès : garde-le pour toi. Le mot de passe n'y est pas.</p>
@@ -269,10 +320,7 @@
     <label class="f" for="restoreFile">Restaurer depuis un fichier</label><input type="file" id="restoreFile" accept="application/json,.json">
   </details>
   <details class="panel"><summary>Notifications sur le téléphone</summary>
-    <p class="mut">Installe l'application gratuite ntfy, abonne-toi à un sujet, puis colle son adresse ici. Choisis un nom long et secret : toute personne qui le connaît peut lire les messages.</p>
-    <input type="url" name="ntfy_url" placeholder="https://ntfy.sh/nettoyeur-x8k2p9">
-    <button type="button" class="wide" id="ntfyNew">Proposer une adresse secrète</button>
-    <button type="button" class="wide" id="ntfyTest">Enregistrer et tester</button>
+    <p class="mut">L'adresse ntfy se règle dans Connexions et clés.</p>
     <label class="sw">Ma liste : à la télé ou dans mes abonnements<input type="checkbox" name="wish_alerts"></label>
     <label class="sw">Titres notés 8 et plus à ne pas rater<input type="checkbox" name="gem_alerts"></label>
     <label class="sw">Résumé du vendredi<input type="checkbox" name="weekly_report"></label>
@@ -301,34 +349,13 @@
   </details>
   <details class="panel"><summary>Qui doit avoir vu ?</summary>
     <p class="mut">Tous les comptes activés doivent avoir vu le titre. Aucun : ton compte seul.</p><div class="list" id="accounts"></div></details>
-  <details class="panel" id="conn"><summary>Connexions</summary>
-    <button type="button" class="wide" id="detect">Détecter automatiquement</button>
-    <button type="button" class="wide" id="test">Enregistrer et tester</button><div id="status"></div>
-    <label class="f">URL Plex</label><input type="url" name="plex_url" placeholder="http://192.168.1.10:32400">
-    <label class="f">Token Plex</label><input type="password" name="plex_token">
-    <label class="f">URL Radarr</label><input type="url" name="radarr_url" placeholder="http://192.168.1.10:7878">
-    <label class="f">Clé API Radarr</label><input type="password" name="radarr_key">
-    <label class="f">URL Sonarr</label><input type="url" name="sonarr_url" placeholder="http://192.168.1.10:8989">
-    <label class="f">Clé API Sonarr</label><input type="password" name="sonarr_key">
-    <label class="f">Clé API TMDB (à saisir une fois)</label><input type="password" name="tmdb_key">
-    <label class="f">Pays</label><input name="region">
-  </details>
   <details class="panel" id="addBox"><summary>Ajout de films dans Radarr</summary>
     <label class="f">Qualité</label><select name="radarr_profile"><option value="0">Premier profil de Radarr</option></select>
     <label class="f">Dossier</label><select name="radarr_root"><option value="">Premier dossier de Radarr</option></select>
   </details>
-  <details class="panel" id="traktBox"><summary>Trakt (films et séries vus)</summary>
-    <label class="f">Client ID</label><input type="text" name="trakt_id" autocapitalize="off" spellcheck="false">
-    <label class="f">Client Secret (anciennes applications seulement)</label><input type="password" name="trakt_secret">
-    <label class="sw">Nettoyage : un film vu sur Trakt compte comme vu<input type="checkbox" name="trakt_clean"></label>
-    <p class="mut">Crée une application gratuite sur developer.trakt.tv/apps, copie son Client ID ici, puis touche Connecter.</p>
-    <button type="button" class="wide" id="traktConnect">Connecter Trakt</button>
-    <div id="traktState"></div>
-  </details>
   <details class="panel"><summary>Programme TV</summary>
     <label class="sw">Rappel avant un favori (notification)<input type="checkbox" name="tv_alerts"></label>
     <label class="sw">Nouveaux épisodes et saisons (notification)<input type="checkbox" name="cal_alerts"></label>
-    <label class="f">Adresse du fichier XMLTV (vide = XML TV Fr)</label><input type="url" name="tv_url" placeholder="https://…">
   </details>
   <details class="panel"><summary>Profils enfants</summary>
     <p class="mut">Chaque enfant entre son code sur l'écran de connexion. Il voit les titres de la maison adaptés à son âge et peut demander d'en ajouter : tu valides.</p>

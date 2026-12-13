@@ -28,6 +28,7 @@ téléchargés chaque semaine, pour un usage personnel uniquement. Information c
 - **Calendrier** : grille du mois avec épisodes, sorties de films, émissions (Pékin Express, Cauchemar en cuisine, Koh-Lanta…) et matchs suivis ; export vers le téléphone. Les émissions viennent du guide TV (5 jours) et, quand TMDB les connaît, de leurs dates annoncées.
 - **Émissions** : version au choix (Cauchemar en cuisine France, États-Unis ou Royaume-Uni), épisodes diffusés avec la plateforme de replay, prochains passages à la télé.
 - **Extraits** : sur chaque film, série ou émission, les extraits YouTube (dans l'application avec une clé YouTube, sinon sur YouTube).
+- **Connexions et clés** : tous les services au même endroit, avec un test par service, « Tout tester » et « Synchroniser maintenant ».
 - **Actus liées** : filtre films ou séries, lien vers la fiche citée, et articles du titre dans chaque fiche.
 - **Sauvegarde automatique** chaque semaine dans `/data/sauvegardes` (quatre gardées) et contrôle de santé du conteneur.
 - **Recherche par thème** (Découvrir, Chercher) : dinosaures, voyage dans le temps, absurde, zombies… ou tout autre mot, pour les films et les séries ; le thème peut devenir une catégorie.
