@@ -139,7 +139,7 @@ def scheduled_scan(cfg):
 
 
 def tick():
-    for task in (household.record_disks, household.auto_backup, core.monthly_report, tv.alerts, upcoming.alerts, wish.alerts, follows.alerts, lambda _: trakt.sync_due(), scheduled_scan):
+    for task in (household.record_disks, household.auto_backup, core.monthly_report, tv.alerts, upcoming.alerts, wish.alerts, follows.alerts, lambda _: trakt.sync_due(), lambda _: tv.refresh(), scheduled_scan):
         try:
             task(core.config())
         except Exception as e:                # une tâche en panne ne bloque pas les autres
