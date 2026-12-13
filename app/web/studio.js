@@ -6,12 +6,12 @@ const THEMES = [["mix", "🎲", "Tout mélangé"], ["video", "🎬", "Extraits"]
   ["music", "🎵", "Musiques de films"], ["songs", "🎤", "Chansons"], ["games", "🕹️", "Jeux vidéo"], ["brain", "🧠", "Casse-tête"],
   ["rebus", "🔤", "Rébus"], ["tv", "📺", "Émissions TV"], ["plex", "🏠", "Mon Plex"]];
 const NEEDS_TMDB = ["video", "image", "poster", "cast", "intrus", "story", "year", "order"];
-const BASE = {modes: ["mix"], each: 10, level: "progressive", seconds: 0, reveal: 8, family: false, free: false, teams: false,
+const BASE = {modes: ["mix"], each: 10, level: "progressive", seconds: 0, reveal: 8, family: false, answers: "both", decades: [], teams: false,
   buzzer: false, final: true};
 const PRESETS = [["👨‍👩‍👧 Famille", {family: true}],
-  ["🧒 Enfants", {family: true, level: "easy", seconds: 45, reveal: 10, final: false, modes: ["rebus", "music", "songs", "image"]}],
+  ["🧒 Enfants", {family: true, level: "easy", seconds: 45, reveal: 10, final: false, answers: "list", modes: ["rebus", "music", "songs", "image"]}],
   ["⚡ Express", {each: 5, level: "normal", reveal: 5}],
-  ["🏆 Experts", {each: 20, level: "hard", seconds: 15, reveal: 5, free: true}]];
+  ["🏆 Experts", {each: 20, level: "hard", seconds: 15, reveal: 5, answers: "write"}]];
 const teamName = i => ["🔴", "🔵"][i] ?? "";
 let session = {}, settings = {...BASE}, game = null;
 
@@ -60,6 +60,7 @@ async function load() {
   try { session = await call("/api/studio/session"); } catch (e) { return show(note("Serveur injoignable."), button("Réessayer", "wide", load)); }
   if (!session.logged) return home();
   settings = {...BASE, ...session.settings};
+  settings.decades = [...settings.decades];
   setup();
 }
 
@@ -138,16 +139,19 @@ function setup(message = "") {
     session.admin ? remoteAccess() : "",
     el("h4", {textContent: "Préréglages"}),
     el("div", {className: "presets"}, ...PRESETS.map(([label, values]) => button(label, "", () => {
-      settings = {...BASE, ...values};
+      settings = {...BASE, ...values, decades: [...settings.decades]};
       setup();
     }))),
     el("h4", {textContent: "Thèmes (un ou plusieurs)"}), tiles,
+    el("h4", {textContent: "Époques (une ou plusieurs)"}), eraChips(settings.decades),
+    el("h4", {textContent: "Réponses"}), choice("answers", [["both", "Au choix"], ["list", "Propositions"], ["write", "À écrire"]]),
+    note("Au choix : chacun écrit le titre (points doublés) ou affiche les propositions."),
     el("h4", {textContent: "Nombre de questions"}), choice("each", [[5, "5"], [10, "10"], [20, "20"], [30, "30"]]),
     el("h4", {textContent: "Difficulté"}), choice("level", [["progressive", "Progressif"], ["easy", "Facile"], ["normal", "Normal"], ["hard", "Difficile"]]),
     el("h4", {textContent: "Temps pour répondre"}), choice("seconds", [[0, "Selon niveau"], [15, "15 s"], [30, "30 s"], [45, "45 s"], [-1, "Libre"]]),
     el("h4", {textContent: "Question suivante"}), choice("reveal", [[0, "Au bouton"], [5, "Après 5 s"], [8, "8 s"], [15, "15 s"]]),
     check("teams", "Deux équipes : Rouges et Bleus"), check("buzzer", "Buzzer : le premier répond"),
-    check("free", "Sans propositions : écrire le titre"), check("family", "Tout public"),
+    check("family", "Tout public"),
     check("final", "Manche finale : points doublés"),
     warn, el("div", {className: "studioBar"}, go));
 

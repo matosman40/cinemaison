@@ -60,8 +60,8 @@ def _hidden(q, player, half=False):
 
 
 def _writes(q, player):
-    """Ce joueur écrit-il sa réponse ? Un enfant garde des propositions, même sans propositions."""
-    return bool(q.get("free")) and not player["junior"]
+    """Ce joueur écrit-il sa réponse ? Un enfant garde des propositions, et au choix on peut les afficher."""
+    return bool(q.get("free")) and not player["junior"] and not player["listed"]
 
 
 def _correct(q, player, value):
@@ -85,13 +85,18 @@ def _points(delay):
     return 100 + max(0, round(100 * (1 - delay / 30)))
 
 
+def _bonus(room, value):
+    """Au choix de chacun : écrire sans voir les propositions rapporte le double."""
+    return 2 if room["both"] and isinstance(value, str) else 1
+
+
 def _reveal(room):
     q = _question(room)
     if not room["buzzer"]:
         for p in room["players"].values():
             p["before"] = p["streak"]
             if p["pick"] and _correct(q, p, p["pick"][0]):
-                _award(room, p, _points(p["pick"][1]))
+                _award(room, p, _points(p["pick"][1]) * _bonus(room, p["pick"][0]))
             else:
                 p["streak"] = 0
     for p in room["players"].values():
@@ -114,7 +119,7 @@ def _ask(room, n):
     room.update(n=n, started=time.time(), buzz=None, buzzed=0)
     q = _question(room)
     for p in room["players"].values():
-        p.update(pick=None, win=False, gained=0, steal=False, locked=False, hidden=[], hinted=False)
+        p.update(pick=None, win=False, gained=0, steal=False, locked=False, hidden=[], hinted=False, listed=False)
         if p["junior"] and not q.get("ask"):
             p["hidden"] = _hidden(q, p)
     _move(room, "question")
@@ -225,6 +230,8 @@ def _screen(code, room):
         elif not q.get("ask") and not q.get("free"):
             picks = [p["pick"][0] for p in room["players"].values() if p["pick"]]
             out["counts"] = [picks.count(i) for i in range(len(q["choices"]))]
+        if q.get("free") and room["both"]:
+            q["both"] = True
         out["question"] = q
     return out
 
@@ -239,9 +246,11 @@ def _number(body, key, low, high):
 def create(body, studio=False):
     modes = body.get("modes") if isinstance(body.get("modes"), list) else str(body.get("mode", "mix"))
     seconds, auto = _number(body, "seconds", -1, 120), _number(body, "reveal", 0, 60)
+    # réponses : propositions, à écrire, ou au choix de chaque joueur
+    answers = str(body.get("answers") or ("write" if body.get("free") else "list"))
     questions = quiz.build(modes, body.get("each", 10), bool(body.get("family")),
                            str(body.get("level", "progressive")), final=bool(body.get("final")),
-                           free=bool(body.get("free")))["questions"]
+                           free=answers != "list", decades=body.get("decades"))["questions"]
     public, problem = tunnel.status()
     public = relay.address(public) or public            # l'adresse fixe, si le relais est à jour
     digits = 6 if public else 4                          # sur Internet, un code plus long
@@ -256,7 +265,7 @@ def create(body, studio=False):
             code = str(secrets.randbelow(9 * 10 ** (digits - 1)) + 10 ** (digits - 1))
         # sans chrono, un joueur absent bloquerait l'enchaînement automatique
         timer = seconds >= 0 or bool(auto) if studio else bool(body.get("timer")) or bool(auto)
-        room = rooms[code] = {"questions": questions, "timer": timer, "seconds": max(0, seconds), "auto": auto, "studio": studio,
+        room = rooms[code] = {"questions": questions, "timer": timer, "seconds": max(0, seconds), "auto": auto, "studio": studio, "both": answers == "both",
                               "paused": 0, "revealed": 0, "teams": bool(body.get("teams")),
                               "buzzer": bool(body.get("buzzer")), "phase": "lobby", "n": 0, "version": 0, "players": {},
                               "touched": now, "started": now, "buzz": None, "buzzed": 0, "public": public, "problem": problem}
@@ -327,7 +336,7 @@ def join(body):
         team = body.get("team") if body.get("team") in (0, 1) else _smaller(room)
         room["players"][token] = {"name": name, "score": 0, "streak": 0, "pick": None, "win": False, "gained": 0,
                                   "junior": bool(body.get("junior")), "remote": bool(body.get("remote")), "team": team if room["teams"] else None,
-                                  "half": 1, "thief": 1, "steal": False, "locked": False, "hidden": [], "hinted": False,
+                                  "half": 1, "thief": 1, "steal": False, "locked": False, "hidden": [], "hinted": False, "listed": False,
                                   "before": 0}
         room["version"] += 1
         return {"token": token}
@@ -362,6 +371,8 @@ def view(code, token):
             if _writes(q, me):
                 out["question"].pop("choices", None)
                 out["question"]["free"] = True
+                if room["both"]:
+                    out["question"]["both"] = True
                 if me["hinted"]:
                     out["question"]["hint"] = q["hint"]
             picked = me["pick"][0] if me["pick"] else None
@@ -445,6 +456,16 @@ def joker(body):
     return {"ok": True}
 
 
+def listing(body):
+    """Au choix : le joueur préfère voir les propositions, et renonce au double des points."""
+    with lock:
+        room, me, open_ = _active(body)
+        if open_ and room["both"] and not me["pick"] and not me["listed"]:
+            me["listed"] = True
+            room["version"] += 1
+    return {"ok": True}
+
+
 def _valid(q, player, value):
     if _writes(q, player):
         return isinstance(value, str) and 0 < len(value.strip()) <= 80
@@ -466,7 +487,7 @@ def answer(body):
                 return {"ok": True}
             me["pick"] = (choice, time.time() - room["started"])
             if _correct(_question(room), me, choice):
-                _award(room, me, 200)
+                _award(room, me, 200 * _bonus(room, choice))
                 _reveal(room)
             else:
                 _miss(room, me)
@@ -484,7 +505,7 @@ def accept(body):
             for p in room["players"].values():
                 if p["name"] == body.get("name") and not p["win"] and p["pick"] and isinstance(p["pick"][0], str):
                     p["streak"] = p["before"]
-                    _award(room, p, _points(p["pick"][1]))
+                    _award(room, p, _points(p["pick"][1]) * _bonus(room, p["pick"][0]))
                     p["score"] += p["gained"]
                     room["version"] += 1
         return _screen(str(body.get("code")), room)

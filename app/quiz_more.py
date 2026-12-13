@@ -5,6 +5,7 @@ import time
 import urllib.parse
 
 import core
+import quiz_years
 import tv
 
 # charades : (lignes, titre, pour toute la famille)
@@ -154,7 +155,7 @@ def plex_image(path):
     return "/api/image?" + urllib.parse.urlencode({"w": 780, "h": 440, "p": path})
 
 
-def plex_jobs(family, choices, masked):
+def plex_jobs(family, choices, masked, eras=()):
     """Des questions sur la médiathèque de la maison : images et résumés."""
     try:
         items = plex_items()
@@ -163,6 +164,8 @@ def plex_jobs(family, choices, masked):
     if family:
         soft = {"animation", "family", "familial", "enfants"}
         items = [m for m in items if soft & {g.get("tag", "").lower() for g in m.get("Genre", [])}]
+    if eras:
+        items = [m for m in items if quiz_years.fits(int(m.get("year") or 0), eras)]
     titles = list(dict.fromkeys(m["title"] for m in items if m.get("title")))
     if len(titles) < 6:
         return []

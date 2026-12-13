@@ -35,7 +35,8 @@ téléchargés chaque semaine, pour un usage personnel uniquement. Information c
 - **Apparence** : clair, sombre ou comme le téléphone.
 - **Notes Metacritic** dans les listes et les fiches (clé OMDb).
 - **Quiz en famille** : extraits vidéo, image floue, affiche qui se découvre, acteurs, intrus, résumés, année, chronologie, musiques, chansons, jeux vidéo, charades et titres déguisés, rébus, émissions TV et questions tirées de votre Plex.
-  - Avec propositions, ou en écrivant le titre (accents, petites fautes et articles oubliés acceptés).
+  - Réponses au choix de chaque joueur (écrire le titre rapporte le double, ou afficher les propositions), toujours avec propositions, ou toujours à écrire. Accents, petites fautes et articles oubliés acceptés.
+  - Par époques : avant 1980, années 80, 90, 2000, 2010, 2020 (une ou plusieurs).
   - De 1 à 6 joueurs sur le même écran, ou jusqu'à 12 avec leurs téléphones (QR code) : équipes, buzzer, niveau enfant, jokers et manche finale.
   - Les questions déjà vues passent après les autres, et une question ratée peut être signalée pour ne plus revenir.
   - Hors de la maison : [`docker-compose.cloudflare.yml`](docker-compose.cloudflare.yml) ajoute un tunnel Cloudflare gratuit (sans compte ni domaine). Seul le quiz est exposé (page des joueurs et Studio) ; son adresse change à chaque redémarrage et le QR code la suit.

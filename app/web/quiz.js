@@ -11,7 +11,7 @@ const LEVEL_NAMES = {easy: "Facile", normal: "Normal", hard: "Difficile"};
 const SLOW = ["video", "puzzle", "order", "intrus"];
 const EMBED = "https://www.youtube-nocookie.com";
 const quiz = {mode: "mix", players: 1, each: 10, family: false, timer: false, level: "progressive", final: true,
-  multi: false, free: false, survival: false, teams: false, buzzer: false, sound: !/iPhone|iPad|Android/.test(navigator.userAgent)};
+  multi: false, answers: "both", decades: [], survival: false, teams: false, buzzer: false, sound: !/iPhone|iPad|Android/.test(navigator.userAgent)};
 try { Object.assign(quiz, JSON.parse(localStorage.getItem("pn_quiz_set")) || {}); } catch (e) { /* réglages par défaut */ }
 const saveSettings = () => { try { localStorage.setItem("pn_quiz_set", JSON.stringify(quiz)); } catch (e) { /* non mémorisé */ } };
 let quizTicket = 0, quizClock = 0, quizTube = null, host = null;
@@ -116,8 +116,9 @@ function quizSetup() {
     const alive = quiz.survival && !quiz.multi;
     const game = GROUPS.flatMap(g => g[1]).find(g => g[0] === quiz.mode);
     survival.hidden = quiz.multi;
-    note.hidden = !quiz.free;
-    note.textContent = "Accents, petites fautes et articles oubliés sont acceptés." +
+    note.hidden = quiz.answers === "list";
+    note.textContent = (quiz.answers === "both" ? "Écrivez le titre (points doublés) ou affichez les propositions. " : "") +
+      "Accents, petites fautes et articles oubliés sont acceptés." +
       (quiz.multi ? " Les joueurs « Enfant » gardent des propositions." : "");
     together.hidden = !quiz.multi;
     fixed.hidden = alive;
@@ -132,7 +133,8 @@ function quizSetup() {
   quizSheet(quizTitle("Quiz"), rankCard(),
     el("h4", {textContent: "Comment répondre ?"}), segmented("multi", [[false, "Sur cet écran"], [true, "Chacun son téléphone"]], paint),
     ...gameTiles(paint),
-    el("h4", {textContent: "Réponses"}), segmented("free", [[false, "Avec propositions"], [true, "Écrire le titre"]], paint),
+    el("h4", {textContent: "Époques"}), eraChips(quiz.decades),
+    el("h4", {textContent: "Réponses"}), segmented("answers", [["both", "Au choix"], ["list", "Propositions"], ["write", "À écrire"]], paint),
     note,
     together, survival, fixed,
     setting("family", "Pour toute la famille"), setting("timer", "Chrono par question"),
@@ -232,9 +234,9 @@ async function quizStart() {
   const players = quiz.survival ? 1 : quiz.players;
   let d;
   try {
-    d = await api("/api/quiz?" + new URLSearchParams(quiz.survival ? {mode: quiz.mode, count: 30, family: quiz.family ? 1 : 0, level: "progressive", players: 1, free: quiz.free ? 1 : 0}
+    d = await api("/api/quiz?" + new URLSearchParams(quiz.survival ? {mode: quiz.mode, count: 30, family: quiz.family ? 1 : 0, level: "progressive", players: 1, free: quiz.answers === "list" ? 0 : 1, decades: quiz.decades.join()}
       : {mode: quiz.mode, count: quiz.each * players, family: quiz.family ? 1 : 0, level: quiz.level, players, final: quiz.final ? 1 : 0,
-        free: quiz.free ? 1 : 0}));
+        free: quiz.answers === "list" ? 0 : 1, decades: quiz.decades.join()}));
   } catch (e) {
     if (ticket === quizTicket) failed(e.message);
     return;
@@ -256,7 +258,16 @@ function quizAsk(game) {
   stopClip();
   const result = el("div"), clock = el("div", {className: "quizClock", hidden: true}, el("i"), el("span"));
   const media = quizMedia(q);
-  const pad = answerPad(q, value => answer(value));
+  const both = q.free && quiz.answers === "both";
+  let listed = false;                       // au choix : propositions affichées, donc sans bonus
+  let pad = answerPad(both ? {...q, both} : q, value => answer(value), () => {
+    listed = true;
+    FX.play("tap");
+    const shown = answerPad({...q, free: false}, value => answer(value));
+    pad.node.replaceWith(shown.node);
+    pad = shown;
+    joker.textContent = "✨ 50/50";
+  });
   const chips = el("div", {className: "quizPlayers"});
   const paint = () => chips.replaceChildren(...scores.map((s, i) => el("span", {className: i === who ? "now" : "",
     textContent: scores.length > 1 ? `J${i + 1} · ${s}` : pl(s, "point")})));
@@ -270,19 +281,18 @@ function quizAsk(game) {
     jokers[who] = 0;
     joker.hidden = true;
     FX.play("joker");
+    if (q.free && !listed) return pad.showHint(q.hint);
     const wrong = q.choices.map((c, i) => i).filter(i => i !== q.answer).sort(() => Math.random() - .5);
     pad.hide(wrong.slice(0, Math.ceil(wrong.length / 2)));
   });
-  if (q.free) {
-    joker.textContent = "💡 Indice";
-    joker.onclick = () => { jokers[who] = 0; joker.hidden = true; FX.play("joker"); pad.showHint(q.hint); };
-  }
+  if (q.free) joker.textContent = "💡 Indice";
   joker.hidden = !jokers[who] || !!q.ask;
   paint();
   async function answer(picked) {
     clearInterval(quizClock);
-    let win = !q.free && quizCorrect(q, picked);
-    if (q.free) {
+    const written = q.free && !listed;
+    let win = !written && quizCorrect(q, picked);
+    if (written) {
       // le temps écoulé envoie ce qui est déjà écrit
       picked = picked ?? (pad.input.value.trim() || null);
       pad.lock();
@@ -295,7 +305,7 @@ function quizAsk(game) {
     streaks[who] = win ? streaks[who] + 1 : 0;
     game.best = Math.max(game.best, streaks[who]);
     // 100 points, jusqu'à 100 de plus pour la rapidité, multipliés par les séries et la finale
-    const gained = win ? (100 + Math.max(0, Math.round(100 * (1 - (Date.now() - began) / 20000)))) * multiplier(streaks[who]) * (q.double ? 2 : 1) : 0;
+    const gained = win ? (100 + Math.max(0, Math.round(100 * (1 - (Date.now() - began) / 20000)))) * multiplier(streaks[who]) * (q.double ? 2 : 1) * (written && both ? 2 : 1) : 0;
     scores[who] += gained;
     hits[who] += win ? 1 : 0;
     if (!win && game.lives != null) game.lives--;
@@ -319,10 +329,10 @@ function quizAsk(game) {
     }
     const last = n + 1 >= list.length || game.lives === 0;
     // réponse écrite refusée à tort : on peut la compter juste
-    const override = !win && q.free && picked ? button("C'était juste : compter les points", "wide", () => {
+    const override = !win && written && picked ? button("C'était juste : compter les points", "wide", () => {
       override.remove();
       streaks[who] = before + 1;
-      const points = 100 * multiplier(streaks[who]) * (q.double ? 2 : 1);
+      const points = 100 * multiplier(streaks[who]) * (q.double ? 2 : 1) * (both ? 2 : 1);
       scores[who] += points;
       hits[who]++;
       record.win = true;
@@ -424,7 +434,7 @@ async function hostStart() {
   let d;
   try {
     d = await api("/api/room", {mode: quiz.mode, each: quiz.each, family: quiz.family, level: quiz.level, timer: quiz.timer,
-      teams: quiz.teams, buzzer: quiz.buzzer, final: quiz.final, free: quiz.free});
+      teams: quiz.teams, buzzer: quiz.buzzer, final: quiz.final, answers: quiz.answers, decades: quiz.decades});
   } catch (e) {
     if (ticket === quizTicket) failed(e.message);
     return;

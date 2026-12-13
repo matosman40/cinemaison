@@ -290,7 +290,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/studio/room":
             out = room.create(body, studio=True)
             core._save("studio.json", {k: body[k] for k in ("modes", "each", "level", "seconds", "reveal", "family",
-                                                             "free", "teams", "buzzer", "final") if k in body})
+                                                             "answers", "decades", "teams", "buzzer", "final") if k in body})
             return self.reply(200, room.studio_view(out))
         actions = {"/api/studio/next": room.advance, "/api/studio/pause": room.pause,
                    "/api/studio/accept": room.accept, "/api/studio/kick": room.kick}
@@ -500,7 +500,7 @@ class Handler(BaseHTTPRequestHandler):
             elif url.path == "/api/quiz":
                 self.reply(200, quiz.build(q.get("mode", "mix"), q.get("count", 10), q.get("family") == "1",
                                            q.get("level", "normal"), q.get("players", 1),
-                                           q.get("final") == "1", q.get("free") == "1"))
+                                           q.get("final") == "1", q.get("free") == "1", q.get("decades", "")))
             elif url.path == "/api/room":
                 self.reply(200, room.screen(q.get("code", "")))
             elif url.path == "/api/show":
@@ -583,6 +583,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, room.joker(body))
             if self.path == "/api/play/answer":
                 return self.reply(200, room.answer(body))
+            if self.path == "/api/play/choices":
+                return self.reply(200, room.listing(body))
             if self.path == "/api/logout":
                 return self.reply(200, {"ok": True}, extra=[("Set-Cookie", f"{COOKIE}=; Path=/; Max-Age=0")])
             role = self.role()
@@ -749,7 +751,7 @@ PLAYER_FILES = ("/app.css", "/quiz.css", "/fx.js", "/quizui.js", "/quizmedia.js"
                 "/qr.js", "/font.woff2", "/icon.png")
 PLAYER_GET = ("/api/play/peek", "/api/play/state", "/api/play/media",
               "/api/studio/session", "/api/studio/room", "/api/studio/media")
-PLAYER_POST = ("/api/play/join", "/api/play/answer", "/api/play/buzz", "/api/play/joker",
+PLAYER_POST = ("/api/play/join", "/api/play/answer", "/api/play/buzz", "/api/play/joker", "/api/play/choices",
                "/api/studio/login", "/api/studio/logout", "/api/studio/room", "/api/studio/next", "/api/studio/pause",
                "/api/studio/accept", "/api/studio/kick", "/api/studio/close")
 

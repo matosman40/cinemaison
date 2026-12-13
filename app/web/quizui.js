@@ -9,8 +9,32 @@ function quizCorrect(q, value) {
   return value === q.answer;
 }
 
+// les époques : aucune cochée veut dire toutes ; « chosen » est modifié sur place
+const ERAS = [["old", "Avant 80"], ["1980", "Années 80"], ["1990", "Années 90"], ["2000", "2000"], ["2010", "2010"], ["2020", "2020"]];
+function eraChips(chosen) {
+  const row = document.createElement("div");
+  row.className = "eras";
+  row.setAttribute("role", "group");
+  const paint = () => [...row.children].forEach(b => b.setAttribute("aria-pressed", b.value ? chosen.includes(b.value) : !chosen.length));
+  row.append(...[["", "Toutes"], ...ERAS].map(([value, label]) => {
+    const b = Object.assign(document.createElement("button"), {type: "button", value, textContent: label});
+    b.onclick = () => {
+      const at = chosen.indexOf(value);
+      if (!value) chosen.length = 0;
+      else if (at < 0) chosen.push(value);
+      else chosen.splice(at, 1);
+      if (chosen.length === ERAS.length) chosen.length = 0;
+      paint();
+    };
+    return b;
+  }));
+  paint();
+  return row;
+}
+
 // onPick absent : la zone est seulement affichée (écran principal)
-function answerPad(q, onPick) {
+// onList : au choix, le joueur demande à voir les propositions
+function answerPad(q, onPick, onList) {
   const make = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
   const node = make("div");
   let buttons = [], lock = () => buttons.forEach(b => b.disabled = true), reveal, hide = () => {};
@@ -27,12 +51,17 @@ function answerPad(q, onPick) {
       e.preventDefault();
       if (input.value.trim() && !input.disabled) { lock(); onPick(input.value.trim()); }
     };
-    lock = () => { input.disabled = ok.disabled = true; };
-    node.append(onPick ? form : make("p", {className: "center mut", textContent: "Écrivez le titre sur vos téléphones."}));
+    const list = q.both && onList ? make("button", {type: "button", className: "wide showChoices", textContent: "Voir les propositions (points simples)"}) : "";
+    if (list) list.onclick = () => { if (!input.disabled) { list.disabled = true; onList(); } };
+    lock = () => { input.disabled = ok.disabled = true; if (list) list.disabled = true; };
+    node.append(onPick ? form : make("p", {className: "center mut", textContent: q.both
+      ? "Sur vos téléphones : écrivez le titre (points doublés) ou affichez les propositions." : "Écrivez le titre sur vos téléphones."}));
+    if (list) form.append(make("p", {className: "listNote", textContent: "Écrit sans aide : points doublés."}), list);
     reveal = (answer, picked, counts, win) => {
       lock();
       ok.hidden = true;
       hint.hidden = true;
+      form.querySelectorAll(".showChoices, .listNote").forEach(x => x.hidden = true);
       if (!onPick) return node.replaceChildren();
       input.value = picked || "";
       input.placeholder = "Pas de réponse";

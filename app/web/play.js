@@ -101,7 +101,7 @@ function draw(d) {
   const clock = root.querySelector(".playClock");
   if (clock) clock.textContent = d.left == null ? "" : d.left + " s";
   // on ne redessine que si quelque chose change, pour ne pas perdre un curseur ou un ordre en cours
-  const key = [d.paused, d.next_in, d.phase, d.n, d.picked, d.hidden, d.half, d.thief, d.stealing, d.locked, d.buzz, d.mine, d.win, d.score,
+  const key = [d.question?.free, d.paused, d.next_in, d.phase, d.n, d.picked, d.hidden, d.half, d.thief, d.stealing, d.locked, d.buzz, d.mine, d.win, d.score,
     d.phase === "question" ? "" : d.players].join();
   if (key === drawn) return;
   drawn = key;
@@ -137,7 +137,8 @@ function draw(d) {
   // ce qui est en train de s'écrire survit au réaffichage
   if (q.free) q.draft = pad?.input && padN === d.n ? pad.input.value : "";
   padN = d.n;
-  pad = answerPad(q, value => { FX.unlock(); FX.play("tap"); send("/api/play/answer", d, {choice: value}); });
+  pad = answerPad(q, value => { FX.unlock(); FX.play("tap"); send("/api/play/answer", d, {choice: value}); },
+    () => { FX.unlock(); FX.play("tap"); send("/api/play/choices", d); });
   pad.hide(d.hidden);
   if (revealed) {
     pad.reveal(d.answer, d.picked, null, d.win);

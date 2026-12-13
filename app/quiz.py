@@ -10,6 +10,7 @@ import music
 import quiz_extra
 import quiz_match
 import quiz_more
+import quiz_years
 import tv
 
 MODES = ("mix", "video", "image", "poster", "cast", "intrus", "story", "year", "order", "music", "songs",
@@ -88,6 +89,7 @@ TUNES = [("Star Wars", 0, "williams", "star wars main title john williams", 1),
 # niveau : nombre de propositions, pages TMDB (films, séries) classées par nombre de votes
 LEVELS = {"easy": (3, (1, 2), (1, 2)), "normal": (4, (1, 6), (1, 3)), "hard": (6, (4, 15), (3, 8))}
 _level = contextvars.ContextVar("level", default="normal")
+_era = contextvars.ContextVar("era", default=())
 _posters = {}
 
 
@@ -110,6 +112,10 @@ def poster(kind, title):
 def choices(answer, others):
     """Les propositions mélangées (3, 4 ou 6 selon le niveau), et la place de la bonne."""
     pool = [o for o in dict.fromkeys(others) if o != answer]
+    if _era.get():          # des leurres de la même époque, sinon l'année trahit la réponse
+        same = [o for o in pool if quiz_years.year_of(o) is None or quiz_years.fits(quiz_years.year_of(o), _era.get())]
+        if len(same) >= LEVELS[_level.get()][0] - 1:
+            pool = same
     wrong = random.sample(pool, min(LEVELS[_level.get()][0] - 1, len(pool)))
     out = wrong + [answer]
     random.shuffle(out)
@@ -137,18 +143,31 @@ def music_question(entry):
     return None
 
 
-def famous(family, level="normal"):
-    """Les films et séries les plus notés sur TMDB, donc les plus connus."""
+def famous(family, level="normal", eras=()):
+    """Les films et séries les plus notés sur TMDB, donc les plus connus, sur les époques voulues."""
     cfg = core.config()
     out = {"movie": [], "tv": []}
     for kind, (first, last) in zip(("movie", "tv"), LEVELS[level][1:]):
-        extra = {"with_genres": "16|10751"} if family else {}
-        for page in random.sample(range(first, last + 1), 2):
-            found = core.tmdb(cfg, f"/discover/{kind}", language="fr-FR", sort_by="vote_count.desc",
-                              include_adult="false", page=page, **extra).get("results", [])
-            out[kind] += [{"id": x["id"], "kind": kind, "title": x.get("title") or x.get("name", ""),
-                           "summary": x.get("overview", ""), "backdrop": x.get("backdrop_path"), "original": x.get("original_title") or x.get("original_name") or "", "date": x.get("release_date") or x.get("first_air_date") or "",
-                           "poster": x.get("poster_path")} for x in found]
+        date = "primary_release_date" if kind == "movie" else "first_air_date"
+
+        def ask(era, page):
+            extra = {"with_genres": "16|10751"} if family else {}
+            if era:
+                low, high = quiz_years.ERAS[era]
+                extra.update({date + ".gte": f"{low}-01-01", date + ".lte": f"{high}-12-31"})
+            return core.tmdb(cfg, f"/discover/{kind}", language="fr-FR", sort_by="vote_count.desc",
+                             include_adult="false", page=page, **extra).get("results", [])
+
+        found = []
+        for era in eras or [None]:
+            # deux pages en tout pour une ou zéro époque, sinon une page par époque
+            for page in random.sample(range(first, last + 1), 2 if len(eras) < 2 else 1):
+                found += ask(era, page) or ask(era, 1)          # peu de titres anciens : retour aux premiers
+        out[kind] = [{"id": x["id"], "kind": kind, "title": x.get("title") or x.get("name", ""),
+                      "summary": x.get("overview", ""), "backdrop": x.get("backdrop_path"),
+                      "original": x.get("original_title") or x.get("original_name") or "",
+                      "date": x.get("release_date") or x.get("first_air_date") or "",
+                      "poster": x.get("poster_path")} for x in {x["id"]: x for x in found}.values()]
     return out
 
 
@@ -263,12 +282,13 @@ def write_in(questions):
         q.update(free=True, accept=list(dict.fromkeys(a for a in accept if a)), hint=quiz_match.shape(title))
 
 
-def build(mode="mix", count=10, family=False, level="normal", players=1, final=False, free=False):
+def build(mode="mix", count=10, family=False, level="normal", players=1, final=False, free=False, decades=()):
     """La partie : un niveau fixe, ou « progressive » (de facile à difficile, tour après tour)."""
     count = max(3, min(int(count), 60))
     players = max(1, min(int(players), 6))
+    eras = quiz_years.parse(decades)
     if level != "progressive":
-        out = draw(mode, count, family, level, set())
+        out = draw(mode, count, family, level, set(), eras)
         remember(out)
         if free:
             write_in(out)
@@ -281,7 +301,7 @@ def build(mode="mix", count=10, family=False, level="normal", players=1, final=F
     for step, name in enumerate(LEVELS):
         if step in steps:
             try:
-                out += draw(mode, steps.count(step) * players, family, name, seen)
+                out += draw(mode, steps.count(step) * players, family, name, seen, eras)
             except RuntimeError:
                 if not out and step == steps[-1]:
                     raise
@@ -293,13 +313,14 @@ def build(mode="mix", count=10, family=False, level="normal", players=1, final=F
     return {"questions": out}
 
 
-def draw(mode, count, family, level, seen):
+def draw(mode, count, family, level, seen, eras=()):
     """Des questions prêtes à jouer, les jamais vues d'abord ; celles qui échouent sont remplacées."""
     modes = [m for m in (mode.split(",") if isinstance(mode, str) else mode) if m]     # un jeu, ou plusieurs mélangés
     if not modes or any(m not in MODES for m in modes):
         raise RuntimeError("Jeu inconnu.")
     level = level if level in LEVELS else "normal"
     _level.set(level)
+    _era.set(eras)
     cfg = core.config()
     keep = lambda rows: [r for r in rows if r[-1] or not family]
     if "mix" in modes:
@@ -312,7 +333,7 @@ def draw(mode, count, family, level, seen):
             kinds = [k for k in kinds if k not in NEEDS_TMDB]
     if not kinds:
         raise RuntimeError("Ce jeu a besoin de la clé TMDB (Réglages > Connexions et clés).")
-    pools = famous(family, level) if set(NEEDS_TMDB) & set(kinds) else {"movie": [], "tv": []}
+    pools = famous(family, level, eras) if set(NEEDS_TMDB) & set(kinds) else {"movie": [], "tv": []}
     every = pools["movie"] + pools["tv"]
     dated = [x for x in every if x["date"][:4].isdigit()]
     stock = {}                  # par jeu : des (identifiant, préparation de la question)
@@ -331,7 +352,11 @@ def draw(mode, count, family, level, seen):
     stock["year"] = [(f"year:{x['kind']}:{x['id']}", lambda x=x: quiz_more.year_question(x, level, reveal)) for x in dated]
     films = [x for x in pools["movie"] if x["date"][:4].isdigit()]
     stock["order"] = [("order:" + str(x["id"]), lambda: quiz_more.order_question(films)) for x in films]
-    stock["plex"] = quiz_more.plex_jobs(family, choices, masked) if "plex" in kinds else []
+    stock["plex"] = quiz_more.plex_jobs(family, choices, masked, eras) if "plex" in kinds else []
+    if eras:            # les listes écrites à la main ; TMDB et Plex sont déjà filtrés
+        for name in ("rebus", "tv", "music", "brain", "songs", "games"):
+            stock[name] = [j for j in stock[name] if quiz_years.fits(
+                quiz_years.year_of(j[0].split(":", 2 if name == "games" else 1)[-1]) or 0, eras)]
     history, hidden = core._load("quiz_seen.json", {}), set(core._load("quiz_hidden.json", []))
     for name, jobs in stock.items():
         random.shuffle(jobs)
@@ -354,6 +379,8 @@ def draw(mode, count, family, level, seen):
         for q in out:
             if q["type"] in ("rebus", "music") and q["kind"] in ("movie", "tv"):
                 q.update(safely(lambda q=q: poster(q["kind"], q["title"])) or {})
+    if not out and eras:
+        raise RuntimeError("Rien pour ces années avec ces thèmes : ajoute une époque ou un thème.")
     if not out:
         raise RuntimeError("Il faut au moins six titres dans Plex, et Plex réglé dans les connexions." if modes == ["plex"]
                            else "Aucune question disponible pour le moment (Apple ou TMDB ne répond pas).")

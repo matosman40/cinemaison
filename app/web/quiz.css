@@ -206,3 +206,8 @@ dialog.quizMode{height:100dvh;max-height:100dvh;border-radius:0;padding-top:env(
   .tiles i:nth-child(3n),.tiles i:nth-child(3n+1){opacity:0}
 }
 .playStudio{display:inline-block;padding:10px;color:var(--accent);font-weight:700}
+.eras{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:0 0 10px}
+.eras button{min-height:42px;padding:0 4px;font-size:14px;border-radius:12px;background:var(--raised);white-space:nowrap}
+.eras button[aria-pressed=true]{background:var(--text);color:var(--bg)}
+.showChoices{margin-top:4px}
+.listNote{margin:6px 0 0;text-align:center;font-size:14px;color:var(--mut)}

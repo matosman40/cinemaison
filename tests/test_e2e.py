@@ -821,6 +821,23 @@ def main():
         quiz.report(key)
         assert key not in {x["key"] for x in quiz.build("tv", 60)["questions"]}
         core._save("quiz_hidden.json", [])
+        # époques : les listes écrites à la main ont toutes leur année, et seules les bonnes sortent
+        import quiz_more, quiz_extra, quiz_years
+        listed = ([r[1] for r in quiz.FILMS + quiz.SERIES + quiz.SHOWS] + [r[0] for r in quiz.TUNES + quiz_extra.SONGS + quiz_extra.GAMES]
+                  + [r[1] for r in quiz_more.CHARADES + quiz_more.DISGUISED])
+        assert not {t for t in listed if t not in quiz_years.YEARS}
+        for eras in (["1980"], "1990,2000", ["old"]):
+            got = quiz.build("rebus,brain,songs", 6, decades=eras)["questions"]
+            wanted = quiz_years.parse(eras)
+            assert got and all(quiz_years.fits(quiz_years.year_of(x["title"]), wanted) for x in got), (eras, got)
+        asked, plain = [], core.tmdb
+        core.tmdb = lambda cfg, path, **p: (asked.append(p) if "discover" in path else None) or plain(cfg, path, **p)
+        quiz.build("year", 4, decades=["1990"])
+        core.tmdb = plain
+        assert {p.get("primary_release_date.gte") or p.get("first_air_date.gte") for p in asked} == {"1990-01-01"}, asked
+        assert {p.get("primary_release_date.lte") or p.get("first_air_date.lte") for p in asked} == {"1999-12-31"}, asked
+        assert quiz_years.parse("tout,1980,1980") == ["1980"] and not quiz_years.parse(list(quiz_years.ERAS))
+        core._save("quiz_seen.json", {})
         got = quiz.build("mix", 12, final=True, players=2)["questions"]
         assert [bool(x.get("double")) for x in got] == [False] * 8 + [True] * 4, got
         got = quiz.build("mix", 30, free=True)["questions"]
@@ -896,6 +913,25 @@ def main():
     again = {p["name"]: p for p in room.accept({"code": code, "n": 0, "name": "Papa"})["players"]}
     assert rows["Papa"]["win"] and rows["Papa"]["score"] >= 100 and again["Papa"]["score"] == rows["Papa"]["score"], (rows, again)
     assert [t["players"] for t in done["teams"]] == [1, 1]
+    room.close(code)
+    # au choix : écrire rapporte le double, afficher les propositions donne les points simples
+    code = room.create({"mode": "tv", "each": 3, "level": "normal", "answers": "both"})["code"]
+    ana, bob = room.join({"code": code, "name": "Ana"}), room.join({"code": code, "name": "Bob"})
+    room.advance({"code": code, "phase": "lobby", "n": 0})
+    q = room.rooms[code]["questions"][0]
+    screen = room.screen(code)["question"]
+    assert screen["free"] and screen["both"] and "choices" not in screen
+    assert room.view(code, ana["token"])["question"]["both"] and "choices" not in room.view(code, bob["token"])["question"]
+    room.listing({**bob, "code": code, "n": 0})
+    seen = room.view(code, bob["token"])["question"]
+    assert len(seen["choices"]) == 4 and not seen.get("free") and not {"answer", "title", "accept"} & set(seen), seen
+    room.answer({**bob, "code": code, "n": 0, "choice": q["title"]})            # après les propositions, plus d'écriture
+    assert room.screen(code)["phase"] == "question"
+    room.answer({**ana, "code": code, "n": 0, "choice": q["title"]})
+    room.answer({**bob, "code": code, "n": 0, "choice": q["answer"]})
+    rows = {p["name"]: p for p in room.screen(code)["players"]}
+    assert rows["Ana"]["score"] > 200 >= rows["Bob"]["score"] > 100, rows
+    assert room.view(code, bob["token"])["answer"] == q["answer"]
     room.close(code)
     # buzzer et vol de points
     code = room.create({"mode": "tv", "each": 3, "level": "normal", "buzzer": True})["code"]
@@ -1258,7 +1294,7 @@ def main():
     assert len(routes) > 60, routes
     public = {"/api/session", "/api/login", "/api/logout", "/api/setup",
               "/api/play/join", "/api/play/state", "/api/play/answer",
-              "/api/play/peek", "/api/play/buzz", "/api/play/joker", "/api/play/media",
+              "/api/play/peek", "/api/play/buzz", "/api/play/joker", "/api/play/media", "/api/play/choices",
               "/api/studio/session", "/api/studio/room", "/api/studio/media",          # le Studio a son propre code,
               "/api/studio/login", "/api/studio/logout", "/api/studio/next", "/api/studio/pause",    # vérifié plus haut
               "/api/studio/accept", "/api/studio/kick", "/api/studio/close", "/api/studio/", "/api/studio/code"}  # joueurs du quiz : code et jeton
