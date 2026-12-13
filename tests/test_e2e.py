@@ -1020,6 +1020,32 @@ def main():
         assert studio("/api/studio/login", {"code": "autre-code-1"})[0] == 429
         server._studio_fails.clear()
         room.close(code), room.close(other)
+        # à la maison, l'administrateur organise sans code ; par Internet, sa session ne vaut rien
+        core.save_config({"studio_code": ""})
+        before_auth = server.auth()
+        server.set_password("maison-secret")        # remis comme avant ensuite
+        boss = f"pn_session={server.session()}"
+        assert studio("/api/studio/session", cookie=boss)[1] == {"enabled": False, "logged": False}
+        assert studio("/api/studio/room", {"modes": ["tv"]}, boss)[0] == 401
+        assert knock("/api/studio/code", {"code": "nouveau-code"}, Cookie=boss)[0] == 404
+        lan = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        threading.Thread(target=lan.serve_forever, daemon=True).start()
+        public_url, door_url = door_url, f"http://127.0.0.1:{lan.server_address[1]}"      # studio() vise la porte de la maison
+        try:
+            seen = studio("/api/studio/session", cookie=boss)[1]
+            assert seen["admin"] and seen["logged"] and not seen["enabled"], seen
+            assert studio("/api/studio/code", {"code": "court"}, boss)[0] == 400
+            assert studio("/api/studio/code", {"code": "nouveau-code"})[0] == 403, "sans session : refusé"
+            assert studio("/api/studio/code", {"code": "nouveau-code"}, boss)[0] == 200
+            made = studio("/api/studio/room", {"modes": ["tv"], "each": 3, "level": "normal"}, boss)[1]
+            assert made["phase"] == "lobby", made
+            room.close(made["code"])
+        finally:
+            door_url = public_url
+            lan.shutdown()
+            lan.server_close()
+        assert studio("/api/studio/login", {"code": "nouveau-code"})[0] == 200
+        core._save("auth.json", before_auth)
         # ---------- le relais Cloudflare (l'API est imitée) ----------
         import relay
         os.environ["PUBLIC_URL"] = "https://quiz.exemple.fr"
@@ -1235,7 +1261,7 @@ def main():
               "/api/play/peek", "/api/play/buzz", "/api/play/joker", "/api/play/media",
               "/api/studio/session", "/api/studio/room", "/api/studio/media",          # le Studio a son propre code,
               "/api/studio/login", "/api/studio/logout", "/api/studio/next", "/api/studio/pause",    # vérifié plus haut
-              "/api/studio/accept", "/api/studio/kick", "/api/studio/close", "/api/studio/"}  # joueurs du quiz : code et jeton
+              "/api/studio/accept", "/api/studio/kick", "/api/studio/close", "/api/studio/", "/api/studio/code"}  # joueurs du quiz : code et jeton
     for path in routes:
         if path in public:
             continue

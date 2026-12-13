@@ -230,7 +230,14 @@ class Handler(BaseHTTPRequestHandler):
         cookies = dict(c.strip().partition("=")[::2] for c in self.headers.get("Cookie", "").split(";"))
         return cookies.get(name, "").encode()
 
+    def admin(self):
+        """Connecté à CinéMaison en administrateur : à la maison, le Studio s'ouvre sans autre code."""
+        return self.role() == "admin"
+
     def organizer(self):
+        return self.admin() or self.has_studio_code()
+
+    def has_studio_code(self):
         expected = studio_session()
         return bool(expected) and hmac.compare_digest(self.cookie(STUDIO_COOKIE), expected.encode())
 
@@ -238,6 +245,8 @@ class Handler(BaseHTTPRequestHandler):
         q = {k: v[0] for k, v in parse_qs(url.query).items()}
         if url.path == "/api/studio/session":
             out = {"enabled": bool(studio_session()), "logged": self.organizer()}
+            if self.admin():
+                out.update(admin=True, address=relay.saved().get("url", "") if core.config()["cf_token"] else "")
             if out["logged"]:
                 out.update(tmdb=bool(core.config()["tmdb_key"]), plex=bool(core.config()["plex_token"]),
                            settings=core._load("studio.json", {}), rooms=room.studio_rooms())
@@ -268,6 +277,14 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(401, {"error": "code incorrect"})
         if path == "/api/studio/logout":
             return self.reply(200, {"ok": True}, extra=[("Set-Cookie", f"{STUDIO_COOKIE}=; Path=/; Max-Age=0")])
+        if path == "/api/studio/code":              # choisir le code, depuis la maison uniquement
+            if not self.admin():
+                return self.reply(403, {"error": "réservé à l'administrateur"})
+            code = str(body.get("code", "")).strip().rstrip("/")
+            if code and (len(code) < 8 or check_password(code) or kids.by_code(code) or code == core.config()["family_code"]):
+                return self.reply(400, {"error": "8 caractères minimum, différent de vos autres mots de passe."})
+            core.save_config({"studio_code": code})
+            return self.reply(200, {"ok": True})
         if not self.organizer():
             return self.reply(401, {"error": "code organisateur requis"})
         if path == "/api/studio/room":
@@ -740,6 +757,9 @@ PLAYER_POST = ("/api/play/join", "/api/play/answer", "/api/play/buzz", "/api/pla
 class PlayHandler(Handler):
     """La porte exposée sur Internet : le quiz (joueurs et Studio), et rien d'autre de l'application."""
     timeout = 20
+
+    def admin(self):
+        return False                    # jamais de droits d'administrateur depuis Internet
 
     def do_GET(self):
         url = urlsplit(self.path)

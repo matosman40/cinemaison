@@ -53,7 +53,8 @@ function home(message = "") {
   };
   show(el("h1", {textContent: "🎬 Studio Quiz"}),
     el("a", {className: "studioPlay", href: "/jouer", textContent: "Jouer : rejoindre une partie"}),
-    session.enabled ? form : note("Pour organiser, choisissez d'abord un code organisateur dans CinéMaison : Réglages, Connexions et clés, Studio Quiz."));
+    session.enabled ? form : note("Pour organiser d'ici, il faut d'abord choisir un code, à la maison : ouvrez CinéMaison, " +
+      "connectez-vous, touchez « Studio Quiz », puis « Organiser à distance »."));
 }
 async function load() {
   try { session = await call("/api/studio/session"); } catch (e) { return show(note("Serveur injoignable."), button("Réessayer", "wide", load)); }
@@ -80,6 +81,30 @@ function check(key, label) {
   input.onchange = () => settings[key] = input.checked;
   return el("label", {className: "sw"}, label, input);
 }
+// à la maison, l'administrateur choisit ici le code qui permettra d'organiser de partout
+function remoteAccess() {
+  const code = el("input", {type: "text", minLength: 8, maxLength: 40, autocomplete: "off", spellcheck: false,
+    placeholder: "8 caractères minimum", required: true});
+  code.setAttribute("aria-label", "Code organisateur");
+  code.setAttribute("autocapitalize", "off");
+  const status = el("p", {className: "mut center", textContent: session.enabled
+    ? "Un code est déjà choisi. En saisir un nouveau le remplace." : "Aucun code choisi : à distance, on peut seulement jouer."});
+  const form = el("form", {className: "studioLogin"}, code, status,
+    el("button", {className: "wide", textContent: "Enregistrer le code"}));
+  form.onsubmit = async e => {
+    e.preventDefault();
+    try {
+      await call("/api/studio/code", {code: code.value});
+      session.enabled = true;
+      code.value = "";
+      status.textContent = "Code enregistré. Depuis l'extérieur, saisissez-le pour créer une partie.";
+    } catch (err) { status.textContent = err.message; }
+  };
+  return el("details", {className: "studioRemote", open: !session.enabled},
+    el("summary", {textContent: "🌍 Organiser à distance"}), form,
+    session.address ? el("p", {className: "mut center"}, "Votre adresse : ",
+      el("a", {href: session.address, textContent: session.address.replace("https://", "")})) : "");
+}
 function setup(message = "") {
   stop();
   const usable = THEMES.filter(([v]) => (session.tmdb || !NEEDS_TMDB.includes(v)) && (session.plex || v !== "plex"));
@@ -103,8 +128,14 @@ function setup(message = "") {
   const resume = (session.rooms || []).map(r => button(`Reprendre la partie ${r.code} (${r.players} joueur${r.players > 1 ? "s" : ""})`, "wide",
     () => open(r.code)));
   show(el("header", {}, el("h1", {textContent: "Studio Quiz"}),
-      button("Quitter", "", async () => { await call("/api/studio/logout", {}).catch(() => {}); session.logged = false; home(); })),
+      button("Quitter", "", async () => {
+        if (session.admin) return location.assign("/");
+        await call("/api/studio/logout", {}).catch(() => {});
+        session.logged = false;
+        home();
+      })),
     ...resume,
+    session.admin ? remoteAccess() : "",
     el("h4", {textContent: "Préréglages"}),
     el("div", {className: "presets"}, ...PRESETS.map(([label, values]) => button(label, "", () => {
       settings = {...BASE, ...values};
