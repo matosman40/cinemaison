@@ -20,6 +20,7 @@ function stopClip() { clearTimeout(quizTube?.timer); quizTube?.stage.replaceChil
 function stopQuiz() { quizTicket++; clearInterval(quizClock); stopClip(); stopHost(); }
 $("#sheet").addEventListener("close", stopQuiz);
 $("#quizBtn").onclick = () => quizSetup();
+$("#studioBtn").onclick = () => location.assign("/studio");
 addEventListener("message", e => {
   if (!quizTube?.frame || e.source !== quizTube.frame.contentWindow) return;
   let d;

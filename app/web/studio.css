@@ -1,0 +1,28 @@
+/* Studio Quiz : une colonne sur le téléphone, grand et lisible sur une télé */
+.studio{max-width:620px;padding-bottom:calc(env(safe-area-inset-bottom) + 24px)}
+.studio h1{padding:20px 0 12px}
+.studio header h1{padding:0;font-size:28px}
+.studio .center{text-align:center}
+.studioPlay{display:block;margin:12px 0 28px;padding:18px;border-radius:18px;background:var(--accent);color:var(--on-accent);
+  font:700 19px/1.2 var(--display);text-align:center;text-decoration:none}
+.studioLogin input{width:100%;margin:8px 0;font-size:18px}
+.studioError{color:var(--bad);min-height:1.4em;text-align:center}
+.presets{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.studio .seg button{font-size:14px}
+.studioBar{position:sticky;bottom:0;z-index:3;margin:16px -16px 0;padding:8px 16px calc(env(safe-area-inset-bottom) + 8px);background:var(--bg)}
+.studioBar .wide{margin:0}
+.studioTools{display:flex;justify-content:center;gap:8px;margin-top:8px}
+.studioTools button{font-size:14px}
+.studio .quizWait{margin-top:32px}
+
+/* télé, tablette, ordinateur */
+@media (min-width:900px){
+  .studio{max-width:1100px;font-size:20px}
+  .studio .quizPrompt{font-size:34px}
+  .studio .answers{gap:14px}
+  .studio .answer{font-size:22px;min-height:80px}
+  .studio .hostCode{font-size:96px}
+  .studio .hostQr{width:340px;height:auto}
+  .studio .games{grid-template-columns:repeat(4,1fr)}
+  .studio .playMedia{max-width:720px;margin:0 auto 12px}
+}

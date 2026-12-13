@@ -11,6 +11,7 @@ import urllib.parse
 
 import quiz
 import quiz_match
+import relay
 import tunnel
 
 MAX_PLAYERS = 12
@@ -38,11 +39,13 @@ def _question(room):
 def _limit(room):
     q = _question(room)
     slow = q["type"] in ("video", "puzzle", "order", "intrus")
-    return LIMITS[q["level"]] + (10 if slow or q.get("free") else 0) if room["timer"] else None
+    base = room["seconds"] or LIMITS[q["level"]]
+    return base + (10 if slow or q.get("free") else 0) if room["timer"] else None
 
 
 def _move(room, phase):
     room["phase"] = phase
+    room["paused"] = 0
     room["version"] += 1
 
 
@@ -103,6 +106,7 @@ def _reveal(room):
             p["score"] += taken
             p["gained"] += taken
     room["buzz"] = None
+    room["revealed"] = time.time()
     _move(room, "reveal")
 
 
@@ -124,8 +128,28 @@ def _miss(room, player):
     room["version"] += 1
 
 
+def _step(room):
+    """Passe à l'étape suivante : question, réponse, question… puis le classement."""
+    if room["phase"] == "lobby":
+        if not room["players"]:
+            raise RuntimeError("Attends qu'au moins un joueur ait rejoint la partie.")
+        _ask(room, 0)
+    elif room["phase"] == "question":
+        _reveal(room)
+    elif room["phase"] == "reveal":
+        if room["n"] + 1 < len(room["questions"]):
+            _ask(room, room["n"] + 1)
+        else:
+            _move(room, "end")
+
+
 def _tick(room):
-    """Révèle la réponse dès que tout le monde a répondu ou que le temps est écoulé."""
+    """Révèle la réponse dès que tout le monde a répondu ou que le temps est écoulé,
+    puis, en enchaînement automatique, passe à la question suivante."""
+    if room["paused"]:
+        return
+    if room["phase"] == "reveal" and room["auto"] and time.time() - room["revealed"] >= room["auto"]:
+        return _step(room)
     if room["phase"] != "question":
         return
     limit = _limit(room)
@@ -145,10 +169,18 @@ def _tick(room):
 def _left(room):
     if room["phase"] != "question":
         return None
+    now = room["paused"] or time.time()
     if room["buzz"]:
-        return max(0, round(BUZZ - (time.time() - room["buzzed"])))
+        return max(0, round(BUZZ - (now - room["buzzed"])))
     limit = _limit(room)
-    return max(0, round(limit - (time.time() - room["started"]))) if limit else None
+    return max(0, round(limit - (now - room["started"]))) if limit else None
+
+
+def _next_in(room):
+    """Secondes avant la question suivante, en enchaînement automatique."""
+    if room["phase"] != "reveal" or not room["auto"]:
+        return None
+    return max(0, round(room["auto"] - ((room["paused"] or time.time()) - room["revealed"])))
 
 
 def _ranking(room):
@@ -180,6 +212,7 @@ def _screen(code, room):
     _tick(room)
     out = {"code": code, "public": room["public"], "problem": room["problem"], "phase": room["phase"], "n": room["n"], "version": room["version"],
            "total": len(room["questions"]), "players": _ranking(room), "teams": _teams(room), "left": _left(room),
+           "next_in": _next_in(room), "paused": bool(room["paused"]), "auto": room["auto"],
            "limit": None, "buzzer": room["buzzer"], "buzz": _holder(room)}
     if room["phase"] in ("question", "reveal"):
         q = dict(_question(room))
@@ -196,11 +229,21 @@ def _screen(code, room):
     return out
 
 
-def create(body):
-    questions = quiz.build(str(body.get("mode", "mix")), body.get("each", 10), bool(body.get("family")),
+def _number(body, key, low, high):
+    try:
+        return max(low, min(high, int(body.get(key) or 0)))
+    except (TypeError, ValueError):
+        return 0
+
+
+def create(body, studio=False):
+    modes = body.get("modes") if isinstance(body.get("modes"), list) else str(body.get("mode", "mix"))
+    seconds, auto = _number(body, "seconds", -1, 120), _number(body, "reveal", 0, 60)
+    questions = quiz.build(modes, body.get("each", 10), bool(body.get("family")),
                            str(body.get("level", "progressive")), final=bool(body.get("final")),
                            free=bool(body.get("free")))["questions"]
     public, problem = tunnel.status()
+    public = relay.address(public) or public            # l'adresse fixe, si le relais est à jour
     digits = 6 if public else 4                          # sur Internet, un code plus long
     with lock:
         now = time.time()
@@ -211,7 +254,10 @@ def create(body):
         code = ""
         while not code or code in rooms:
             code = str(secrets.randbelow(9 * 10 ** (digits - 1)) + 10 ** (digits - 1))
-        room = rooms[code] = {"questions": questions, "timer": bool(body.get("timer")), "teams": bool(body.get("teams")),
+        # sans chrono, un joueur absent bloquerait l'enchaînement automatique
+        timer = seconds >= 0 or bool(auto) if studio else bool(body.get("timer")) or bool(auto)
+        room = rooms[code] = {"questions": questions, "timer": timer, "seconds": max(0, seconds), "auto": auto, "studio": studio,
+                              "paused": 0, "revealed": 0, "teams": bool(body.get("teams")),
                               "buzzer": bool(body.get("buzzer")), "phase": "lobby", "n": 0, "version": 0, "players": {},
                               "touched": now, "started": now, "buzz": None, "buzzed": 0, "public": public, "problem": problem}
         return _screen(code, room)
@@ -231,17 +277,7 @@ def advance(body):
         _tick(room)
         room["touched"] = time.time()
         if body.get("phase") == room["phase"] and body.get("n") == room["n"]:
-            if room["phase"] == "lobby":
-                if not room["players"]:
-                    raise RuntimeError("Attends qu'au moins un joueur ait rejoint la partie.")
-                _ask(room, 0)
-            elif room["phase"] == "question":
-                _reveal(room)
-            elif room["phase"] == "reveal":
-                if room["n"] + 1 < len(room["questions"]):
-                    _ask(room, room["n"] + 1)
-                else:
-                    _move(room, "end")
+            _step(room)
         return _screen(str(body.get("code")), room)
 
 
@@ -314,6 +350,7 @@ def view(code, token):
         out = {"phase": room["phase"], "n": room["n"], "total": len(room["questions"]), "left": _left(room),
                "version": room["version"], "name": me["name"], "score": me["score"], "streak": me["streak"],
                "players": len(ranking), "team": me["team"], "teams": _teams(room), "buzzer": room["buzzer"],
+               "paused": bool(room["paused"]), "next_in": _next_in(room),
                "rank": next(r["rank"] for r in ranking if r["name"] == me["name"])}
         if room["phase"] in ("question", "reveal"):
             q = _question(room)
@@ -381,7 +418,7 @@ def _active(body):
     """Le joueur et sa partie, si une question est bien en cours."""
     room, me = _player(body.get("code"), body.get("token"))
     _tick(room)
-    return room, me, room["phase"] == "question" and body.get("n") == room["n"]
+    return room, me, room["phase"] == "question" and body.get("n") == room["n"] and not room["paused"]
 
 
 def buzz(body):
@@ -451,3 +488,58 @@ def accept(body):
                     p["score"] += p["gained"]
                     room["version"] += 1
         return _screen(str(body.get("code")), room)
+
+
+def pause(body):
+    """Met la partie en pause, ou la reprend là où elle en était."""
+    with lock:
+        room = _room(body.get("code"))
+        _tick(room)
+        now = time.time()
+        if body.get("paused") and not room["paused"] and room["phase"] in ("question", "reveal"):
+            room["paused"] = now
+            room["version"] += 1
+        elif not body.get("paused") and room["paused"]:
+            for key in ("started", "revealed", "buzzed"):
+                room[key] += now - room["paused"]
+            room["paused"] = 0
+            room["version"] += 1
+        room["touched"] = now
+        return _screen(str(body.get("code")), room)
+
+
+# ---------- le Studio : un écran ouvert avec le code organisateur, à la maison ou par le tunnel ----------
+def studio_room(code):
+    """Le Studio ne pilote que les parties créées depuis le Studio."""
+    with lock:
+        if not _room(code)["studio"]:
+            raise RuntimeError(GONE)
+
+
+def studio_rooms():
+    with lock:
+        now = time.time()
+        return [{"code": code, "phase": r["phase"], "players": len(r["players"])}
+                for code, r in rooms.items() if r["studio"] and now - r["touched"] <= IDLE]
+
+
+def studio_view(out):
+    """Les images de Plex passent par la porte du Studio : /api/image demande la session de l'application."""
+    q = out.get("question")
+    if q:
+        for what in ("image", "poster"):
+            if str(q.get(what, "")).startswith("/api/image?"):
+                q[what] = "/api/studio/media?" + urllib.parse.urlencode({"code": out["code"], "what": what, "n": out["n"]})
+    return out
+
+
+def studio_picture(code, what):
+    with lock:
+        room = _room(code)
+        if not room["studio"] or room["phase"] not in ("question", "reveal") or what not in ("image", "poster"):
+            return None
+        if what == "poster" and room["phase"] != "reveal":
+            return None
+        value = str(_question(room).get(what, ""))
+    found = urllib.parse.parse_qs(urllib.parse.urlsplit(value).query)
+    return (found["p"][0], 780, 440) if value.startswith("/api/image?") else None

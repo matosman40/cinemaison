@@ -964,6 +964,85 @@ def main():
         for silent in ("http://127.0.0.1:1", door_url):     # personne, puis un service qui n'est pas un tunnel
             os.environ["TUNNEL_METRICS"] = silent
             assert tunnel.status() == ("", tunnel.status()[1]) and "Tunnel" in tunnel.status()[1]
+        # ---------- le Studio par la porte Internet ----------
+        def studio(route, body=None, cookie=""):
+            req = urllib.request.Request(door_url + route, data=None if body is None else json.dumps(body).encode(),
+                                         headers={"X-Requested-With": "plexnettoyeur", "Cookie": cookie})
+            try:
+                with urllib.request.urlopen(req, timeout=10) as resp:
+                    return resp.status, json.loads(resp.read()), resp.headers.get("Set-Cookie", "").split(";")[0]
+            except urllib.error.HTTPError as e:
+                return e.code, json.loads(e.read()), ""
+        server._studio_fails.clear()
+        core.save_config({"studio_code": ""})
+        assert studio("/api/studio/session")[1] == {"enabled": False, "logged": False}
+        assert studio("/api/studio/login", {"code": ""})[0] == 401, "sans code choisi, le Studio est fermé"
+        core.save_config({"studio_code": "soiree-quiz"})
+        assert knock("/")[1].count(b"studio.js") == 1 and knock("/studio")[0] == knock("/studio.js")[0] == knock("/qr.js")[0] == 200
+        assert studio("/api/studio/room", {"modes": ["tv"]})[0] == 401
+        assert studio("/api/studio/room?code=1", cookie="pn_studio=faux")[0] == 401
+        assert studio("/api/studio/login", {"code": "nouveau1"})[0] == 401, "le mot de passe de l'application n'ouvre pas le Studio"
+        ok, _, cookie = studio("/api/studio/login", {"code": "soiree-quiz"})
+        assert ok == 200 and cookie.startswith("pn_studio=")
+        assert knock("/api/state", Cookie=cookie)[0] == 404, "le Studio n'ouvre rien d'autre"
+        mine = studio("/api/studio/room", {"modes": ["tv", "brain"], "each": 4, "level": "normal", "reveal": 5, "seconds": -1}, cookie)[1]
+        assert "code" in mine, mine
+        code = mine["code"]
+        assert mine["total"] == 4 and mine["auto"] == 5 and room.rooms[code]["timer"], "l'automatique impose un chrono"
+        assert {q["key"].split(":")[0] for q in room.rooms[code]["questions"]} - {"tv"}, "les deux thèmes sont mélangés"
+        assert "tv" in {q["key"].split(":")[0] for q in room.rooms[code]["questions"]}
+        assert studio("/api/studio/session", cookie=cookie)[1]["settings"]["modes"] == ["tv", "brain"]
+        other = room.create({"mode": "tv", "each": 3, "level": "normal"})["code"]
+        assert studio("/api/studio/room?code=" + other, cookie=cookie)[0] == 500, "la partie de l'application reste à elle"
+        assert studio("/api/studio/close", {"code": other}, cookie)[0] == 500 and other in room.rooms
+        papa = room.join({"code": code, "name": "Papa"})
+        step = lambda action, **more: studio("/api/studio/" + action, {"code": code, **more}, cookie)[1]
+        assert step("next", phase="lobby", n=0)["phase"] == "question"
+        assert step("pause", paused=True)["paused"]
+        held = room.rooms[code]["started"]
+        room.answer({**papa, "code": code, "n": 0, "choice": 0})
+        assert not room.rooms[code]["players"][papa["token"]]["pick"], "en pause, les réponses attendent"
+        room.rooms[code]["paused"] -= 100                       # une longue pause ne mange pas le temps
+        assert not step("pause", paused=False)["paused"] and room.rooms[code]["started"] - held >= 100
+        room.answer({**papa, "code": code, "n": 0, "choice": 0})
+        assert room.view(code, papa["token"])["next_in"] == 5
+        room.rooms[code]["revealed"] -= 6
+        assert room.view(code, papa["token"])["n"] == 1, "la question suivante arrive seule"
+        room.rooms[code]["questions"][1]["image"] = "/api/image?w=780&h=440&p=/library/metadata/2/art"
+        shown = studio("/api/studio/room?code=" + code, cookie=cookie)[1]["question"]["image"]
+        assert shown.startswith("/api/studio/media?") and "library" not in shown
+        assert room.studio_picture(code, "image")[0] == "/library/metadata/2/art" and room.studio_picture(code, "poster") is None
+        assert knock(shown)[0] == 401
+        core.save_config({"studio_code": "autre-code-1"})
+        assert studio("/api/studio/room?code=" + code, cookie=cookie)[0] == 401, "changer de code ferme les sessions"
+        for _ in range(10):
+            server._studio_fails.append(time.time())
+        assert studio("/api/studio/login", {"code": "autre-code-1"})[0] == 429
+        server._studio_fails.clear()
+        room.close(code), room.close(other)
+        # ---------- le relais Cloudflare (l'API est imitée) ----------
+        import relay
+        os.environ["PUBLIC_URL"] = "https://quiz.exemple.fr"
+        sent, real = [], relay._call
+        def cloud(token, method, path, data=None, kind="application/json"):
+            sent.append((method, path, data, kind))
+            return [{"id": "compte"}] if path == "/accounts" else {"subdomain": "famille"} if path.endswith("/workers/subdomain") else {}
+        relay._call = cloud
+        try:
+            core.save_config({"cf_token": "jeton-secret-123"})
+            assert relay.publish() == "https://cinemaison.famille.workers.dev"
+            assert [m for m, *_ in sent] == ["GET", "GET", "PUT", "POST"]
+            body_, kind_ = sent[2][2].decode(), sent[2][3]
+            assert '"text": "https://quiz.exemple.fr"' in body_ and "application/javascript+module" in body_
+            assert kind_.split("boundary=")[1] in body_ and body_.endswith("--\r\n")
+            assert relay.address("https://quiz.exemple.fr") == "https://cinemaison.famille.workers.dev"
+            assert relay.address("https://autre.trycloudflare.com") == "", "relais en retard : on garde l'adresse directe"
+            party = room.create({"mode": "tv", "each": 3, "level": "normal"})
+            assert party["public"] == "https://cinemaison.famille.workers.dev"
+            room.close(party["code"])
+        finally:
+            relay._call = real
+            core.save_config({"cf_token": "", "studio_code": ""})
     finally:
         door.shutdown()
         door.server_close()
@@ -1153,7 +1232,10 @@ def main():
     assert len(routes) > 60, routes
     public = {"/api/session", "/api/login", "/api/logout", "/api/setup",
               "/api/play/join", "/api/play/state", "/api/play/answer",
-              "/api/play/peek", "/api/play/buzz", "/api/play/joker", "/api/play/media"}  # joueurs du quiz : code et jeton
+              "/api/play/peek", "/api/play/buzz", "/api/play/joker", "/api/play/media",
+              "/api/studio/session", "/api/studio/room", "/api/studio/media",          # le Studio a son propre code,
+              "/api/studio/login", "/api/studio/logout", "/api/studio/next", "/api/studio/pause",    # vérifié plus haut
+              "/api/studio/accept", "/api/studio/kick", "/api/studio/close", "/api/studio/"}  # joueurs du quiz : code et jeton
     for path in routes:
         if path in public:
             continue

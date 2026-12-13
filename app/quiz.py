@@ -295,18 +295,22 @@ def build(mode="mix", count=10, family=False, level="normal", players=1, final=F
 
 def draw(mode, count, family, level, seen):
     """Des questions prêtes à jouer, les jamais vues d'abord ; celles qui échouent sont remplacées."""
-    if mode not in MODES:
+    modes = [m for m in (mode.split(",") if isinstance(mode, str) else mode) if m]     # un jeu, ou plusieurs mélangés
+    if not modes or any(m not in MODES for m in modes):
         raise RuntimeError("Jeu inconnu.")
     level = level if level in LEVELS else "normal"
     _level.set(level)
     cfg = core.config()
     keep = lambda rows: [r for r in rows if r[-1] or not family]
-    if mode == "mix":
+    if "mix" in modes:
         kinds = ["rebus", "brain", "music", "songs", "games", "tv"] + (list(NEEDS_TMDB) if cfg["tmdb_key"] else [])
         random.shuffle(kinds)
     else:
-        kinds = [mode]
-    if not cfg["tmdb_key"] and mode in NEEDS_TMDB:
+        kinds = list(dict.fromkeys(modes))
+        random.shuffle(kinds)
+        if not cfg["tmdb_key"]:
+            kinds = [k for k in kinds if k not in NEEDS_TMDB]
+    if not kinds:
         raise RuntimeError("Ce jeu a besoin de la clé TMDB (Réglages > Connexions et clés).")
     pools = famous(family, level) if set(NEEDS_TMDB) & set(kinds) else {"movie": [], "tv": []}
     every = pools["movie"] + pools["tv"]
@@ -327,7 +331,7 @@ def draw(mode, count, family, level, seen):
     stock["year"] = [(f"year:{x['kind']}:{x['id']}", lambda x=x: quiz_more.year_question(x, level, reveal)) for x in dated]
     films = [x for x in pools["movie"] if x["date"][:4].isdigit()]
     stock["order"] = [("order:" + str(x["id"]), lambda: quiz_more.order_question(films)) for x in films]
-    stock["plex"] = quiz_more.plex_jobs(family, choices, masked) if mode == "plex" else []
+    stock["plex"] = quiz_more.plex_jobs(family, choices, masked) if "plex" in kinds else []
     history, hidden = core._load("quiz_seen.json", {}), set(core._load("quiz_hidden.json", []))
     for name, jobs in stock.items():
         random.shuffle(jobs)
@@ -351,7 +355,7 @@ def draw(mode, count, family, level, seen):
             if q["type"] in ("rebus", "music") and q["kind"] in ("movie", "tv"):
                 q.update(safely(lambda q=q: poster(q["kind"], q["title"])) or {})
     if not out:
-        raise RuntimeError("Il faut au moins six titres dans Plex, et Plex réglé dans les connexions." if mode == "plex"
+        raise RuntimeError("Il faut au moins six titres dans Plex, et Plex réglé dans les connexions." if modes == ["plex"]
                            else "Aucune question disponible pour le moment (Apple ou TMDB ne répond pas).")
     random.shuffle(out)
     return out

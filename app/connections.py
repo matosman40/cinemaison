@@ -6,12 +6,13 @@ import core
 import household
 import library
 import news
+import relay
 import trakt
 import tv
 
 NAMES = {"plex": "Plex", "radarr": "Radarr", "sonarr": "Sonarr", "tmdb": "TMDB", "trakt": "Trakt",
          "youtube": "YouTube", "omdb": "OMDb", "jdownloader": "JDownloader", "tv": "Programme TV",
-         "news": "Actualités", "ntfy": "Notifications"}
+         "news": "Actualités", "ntfy": "Notifications", "cloudflare": "Adresse fixe du quiz"}
 
 
 def plex(cfg):
@@ -99,6 +100,17 @@ def ntfy(cfg, fresh):
     return "notification envoyée"
 
 
+def cloudflare(cfg, fresh):
+    if not cfg["cf_token"]:
+        return None
+    if not fresh:                    # « tout tester » ne republie pas le relais
+        url = relay.saved().get("url")
+        if not url:
+            raise RuntimeError("relais pas encore installé : touche « Enregistrer et tester »")
+        return url
+    return relay.publish(cfg)
+
+
 def check(only="", keys=()):
     """[{id, name, ok, info}] ; ok vaut None quand le service n'est pas configuré."""
     cfg = core.config()
@@ -107,7 +119,7 @@ def check(only="", keys=()):
     tests = {"plex": plex, "radarr": lambda c: arr(c, "radarr"), "sonarr": lambda c: arr(c, "sonarr"),
              "tmdb": tmdb, "trakt": watched_on_trakt, "youtube": youtube, "omdb": omdb,
              "jdownloader": jdownloader, "tv": lambda c: guide(c, bool(only)), "news": feeds,
-             "ntfy": lambda c: ntfy(c, bool(only))}
+             "ntfy": lambda c: ntfy(c, bool(only)), "cloudflare": lambda c: cloudflare(c, bool(only))}
     secrets = [cfg[k] for k in core.SECRETS if len(cfg[k]) >= 6]     # plus court : masquerait des mots
     out = []
     for key in [only] if only else list(keys or NAMES):

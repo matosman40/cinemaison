@@ -43,6 +43,7 @@ import youtube
 import wish
 import tv
 import tvmeta
+import relay
 
 # facultatif : impose le mot de passe ; sinon il est créé à la première ouverture
 ENV_PASSWORD = os.environ.get("APP_PASSWORD", "")
@@ -53,13 +54,16 @@ WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 PUBLIC = {"/icon.png": "image/png", "/manifest.json": "application/manifest+json",
           "/app.css": "text/css", "/app.js": "text/javascript", "/qr.js": "text/javascript", "/fx.js": "text/javascript", "/quiz.js": "text/javascript", "/quizui.js": "text/javascript",
           "/quiz.css": "text/css",
-          "/play.js": "text/javascript", "/font.woff2": "font/woff2"}
+          "/play.js": "text/javascript", "/font.woff2": "font/woff2",
+          "/quizmedia.js": "text/javascript", "/studio.js": "text/javascript", "/studio.css": "text/css"}
 # aucune ressource externe en dehors des images
 CSP = ("default-src 'self'; img-src 'self' https: data:; object-src 'none'; "
        "base-uri 'none'; frame-src https://www.youtube-nocookie.com; "
        "media-src https://*.itunes.apple.com; form-action 'self'; frame-ancestors 'none'")
 # nom propre à l'application : les cookies sont partagés par tous les ports du serveur
 COOKIE = "pn_session"
+STUDIO_COOKIE = "pn_studio"        # le Studio a sa propre session : elle n'ouvre rien d'autre
+_studio_fails = []                 # codes organisateur faux récents
 login_lock = threading.Lock()      # un seul essai de mot de passe à la fois
 
 
@@ -108,6 +112,14 @@ def family_session():
     if len(code) < 6:
         return ""
     return hmac.new(auth()["secret"].encode(), ("famille:" + code).encode(), hashlib.sha256).hexdigest()
+
+
+def studio_session():
+    """Vide tant qu'aucun code organisateur n'est choisi : le Studio est alors fermé."""
+    code = core.config()["studio_code"]
+    if len(code) < 8:
+        return ""
+    return hmac.new(auth()["secret"].encode(), ("studio:" + code).encode(), hashlib.sha256).hexdigest()
 
 
 def kid_session(profile):
@@ -213,10 +225,67 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def role(self):
+    def cookie(self, name):
         # analyse manuelle : SimpleCookie abandonne sur les cookies mal formés d'autres applications
         cookies = dict(c.strip().partition("=")[::2] for c in self.headers.get("Cookie", "").split(";"))
-        value = cookies.get(COOKIE, "").encode()
+        return cookies.get(name, "").encode()
+
+    def organizer(self):
+        expected = studio_session()
+        return bool(expected) and hmac.compare_digest(self.cookie(STUDIO_COOKIE), expected.encode())
+
+    def studio_get(self, url):
+        q = {k: v[0] for k, v in parse_qs(url.query).items()}
+        if url.path == "/api/studio/session":
+            out = {"enabled": bool(studio_session()), "logged": self.organizer()}
+            if out["logged"]:
+                out.update(tmdb=bool(core.config()["tmdb_key"]), plex=bool(core.config()["plex_token"]),
+                           settings=core._load("studio.json", {}), rooms=room.studio_rooms())
+            return self.reply(200, out)
+        if not self.organizer():
+            return self.reply(401, {"error": "code organisateur requis"})
+        if url.path == "/api/studio/room":
+            room.studio_room(q.get("code", ""))
+            return self.reply(200, room.studio_view(room.screen(q.get("code", ""))))
+        if url.path == "/api/studio/media":
+            found = room.studio_picture(q.get("code", ""), q.get("what", ""))
+            return self.image(*found) if found else self.reply(404, {"error": "image indisponible"})
+        self.reply(404, {"error": "introuvable"})
+
+    def studio_post(self, path, body):
+        if path == "/api/studio/login":
+            with login_lock:
+                now = time.time()
+                _studio_fails[:] = [t for t in _studio_fails if now - t < 600]
+                if len(_studio_fails) >= 10:
+                    return self.reply(429, {"error": "Trop d'essais. Réessaie dans dix minutes."})
+                code = core.config()["studio_code"]
+                if studio_session() and hmac.compare_digest(str(body.get("code", "")).encode(), code.encode()):
+                    cookie = f"{STUDIO_COOKIE}={studio_session()}; Path=/; Max-Age=2592000; HttpOnly; SameSite=Strict"
+                    return self.reply(200, {"ok": True}, extra=[("Set-Cookie", cookie)])
+                _studio_fails.append(now)
+                time.sleep(1)
+            return self.reply(401, {"error": "code incorrect"})
+        if path == "/api/studio/logout":
+            return self.reply(200, {"ok": True}, extra=[("Set-Cookie", f"{STUDIO_COOKIE}=; Path=/; Max-Age=0")])
+        if not self.organizer():
+            return self.reply(401, {"error": "code organisateur requis"})
+        if path == "/api/studio/room":
+            out = room.create(body, studio=True)
+            core._save("studio.json", {k: body[k] for k in ("modes", "each", "level", "seconds", "reveal", "family",
+                                                             "free", "teams", "buzzer", "final") if k in body})
+            return self.reply(200, room.studio_view(out))
+        actions = {"/api/studio/next": room.advance, "/api/studio/pause": room.pause,
+                   "/api/studio/accept": room.accept, "/api/studio/kick": room.kick}
+        if path not in actions and path != "/api/studio/close":
+            return self.reply(404, {"error": "introuvable"})
+        room.studio_room(body.get("code"))
+        if path == "/api/studio/close":
+            return self.reply(200, room.close(body.get("code")))
+        self.reply(200, room.studio_view(actions[path](body)))
+
+    def role(self):
+        value = self.cookie(COOKIE)
         if not value or not has_password():
             return None
         if hmac.compare_digest(value, session().encode()):
@@ -278,6 +347,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.file("index.html", "text/html")
             if url.path == "/jouer":                    # page des joueurs du quiz, sans mot de passe
                 return self.file("play.html", "text/html")
+            if url.path == "/studio":                   # le Studio Quiz, avec son propre code
+                return self.file("studio.html", "text/html")
+            if url.path.startswith("/api/studio/"):
+                return self.studio_get(url)
             if url.path == "/api/play/media":
                 return self.media(parse_qs(url.query))
             if url.path == "/api/play/peek":
@@ -483,6 +556,8 @@ class Handler(BaseHTTPRequestHandler):
                         return self.login(kid_session(me))
                     time.sleep(2)
                 return self.reply(401, {"error": "mot de passe incorrect"})
+            if self.path.startswith("/api/studio/"):
+                return self.studio_post(self.path, body)
             if self.path == "/api/play/join":
                 return self.reply(200, room.join(body))
             if self.path == "/api/play/buzz":
@@ -527,6 +602,10 @@ class Handler(BaseHTTPRequestHandler):
                 code = str(body.get("family_code", ""))
                 if code not in ("", "********") and (len(code) < 6 or check_password(code) or kids.by_code(code)):
                     return self.reply(400, {"error": "Code famille : 6 caractères minimum, différent du mot de passe."})
+                studio = str(body.get("studio_code", "")).strip()
+                if studio not in ("", "********") and (len(studio) < 8 or check_password(studio) or kids.by_code(studio)
+                        or studio in (core.config()["family_code"], code)):
+                    return self.reply(400, {"error": "Code organisateur : 8 caractères minimum, différent des autres codes."})
                 jd = str(body.get("jd_url", "")).strip()
                 if jd and not jd.startswith(("http://", "https://")):
                     return self.reply(400, {"error": "Adresse de JDownloader : elle doit commencer par http."})
@@ -591,7 +670,7 @@ class Handler(BaseHTTPRequestHandler):
             elif self.path == "/api/kids":
                 if body.get("remove"):
                     return self.reply(200, kids.remove(str(body["remove"])))
-                taken = lambda code: check_password(code) or code == core.config()["family_code"]
+                taken = lambda code: check_password(code) or code in (core.config()["family_code"], core.config()["studio_code"])
                 self.reply(200, kids.add(body, taken))
             elif self.path == "/api/kids/answer":
                 self.reply(200, kids.answer(str(body.get("id", "")), bool(body.get("yes"))))
@@ -649,19 +728,25 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
-PLAYER_FILES = ("/app.css", "/quiz.css", "/fx.js", "/quizui.js", "/play.js", "/font.woff2", "/icon.png")
-PLAYER_GET = ("/api/play/peek", "/api/play/state", "/api/play/media")
-PLAYER_POST = ("/api/play/join", "/api/play/answer", "/api/play/buzz", "/api/play/joker")
+PLAYER_FILES = ("/app.css", "/quiz.css", "/fx.js", "/quizui.js", "/quizmedia.js", "/play.js", "/studio.js", "/studio.css",
+                "/qr.js", "/font.woff2", "/icon.png")
+PLAYER_GET = ("/api/play/peek", "/api/play/state", "/api/play/media",
+              "/api/studio/session", "/api/studio/room", "/api/studio/media")
+PLAYER_POST = ("/api/play/join", "/api/play/answer", "/api/play/buzz", "/api/play/joker",
+               "/api/studio/login", "/api/studio/logout", "/api/studio/room", "/api/studio/next", "/api/studio/pause",
+               "/api/studio/accept", "/api/studio/kick", "/api/studio/close")
 
 
 class PlayHandler(Handler):
-    """La porte exposée sur Internet : la page des joueurs, et rien d'autre de l'application."""
+    """La porte exposée sur Internet : le quiz (joueurs et Studio), et rien d'autre de l'application."""
     timeout = 20
 
     def do_GET(self):
         url = urlsplit(self.path)
-        if url.path in ("/", "/jouer"):
+        if url.path == "/jouer":
             return self.file("play.html", "text/html")
+        if url.path in ("/", "/studio"):
+            return self.file("studio.html", "text/html")
         if url.path in PLAYER_FILES:
             return self.file(url.path[1:], PUBLIC[url.path])
         if url.path in PLAYER_GET:
@@ -678,6 +763,7 @@ class PlayHandler(Handler):
 if __name__ == "__main__":
     threading.Thread(target=scheduler, daemon=True).start()
     threading.Thread(target=warm, daemon=True).start()
+    threading.Thread(target=relay.keep, daemon=True).start()
     threading.Thread(target=discover.ratings, args=([],), daemon=True).start()   # notes IMDb d'avance
     if tunnel.PLAY_PORT:
         players = ThreadingHTTPServer(("0.0.0.0", tunnel.PLAY_PORT), PlayHandler)

@@ -38,7 +38,7 @@ téléchargés chaque semaine, pour un usage personnel uniquement. Information c
   - Avec propositions, ou en écrivant le titre (accents, petites fautes et articles oubliés acceptés).
   - De 1 à 6 joueurs sur le même écran, ou jusqu'à 12 avec leurs téléphones (QR code) : équipes, buzzer, niveau enfant, jokers et manche finale.
   - Les questions déjà vues passent après les autres, et une question ratée peut être signalée pour ne plus revenir.
-  - Hors de la maison : [`docker-compose.cloudflare.yml`](docker-compose.cloudflare.yml) ajoute un tunnel Cloudflare gratuit (sans compte ni domaine). Seule la page des joueurs est exposée ; son adresse change à chaque redémarrage et le QR code la suit.
+  - Hors de la maison : [`docker-compose.cloudflare.yml`](docker-compose.cloudflare.yml) ajoute un tunnel Cloudflare gratuit (sans compte ni domaine). Seul le quiz est exposé (page des joueurs et Studio) ; son adresse change à chaque redémarrage et le QR code la suit.
 - **Actus liées** : filtre films ou séries, lien vers la fiche citée, et articles du titre dans chaque fiche.
 - **Sauvegarde automatique** chaque semaine dans `/data/sauvegardes` (quatre gardées) et contrôle de santé du conteneur.
 - **Recherche par thème** (Découvrir, Chercher) : dinosaures, voyage dans le temps, absurde, zombies… ou tout autre mot, pour les films et les séries ; le thème peut devenir une catégorie.
@@ -49,6 +49,14 @@ téléchargés chaque semaine, pour un usage personnel uniquement. Information c
 - **Musique** : compositeur, album, extraits de 30 secondes (Apple Music) et liens Spotify, Deezer, YouTube.
 - **Actus** : flux RSS d'AlloCiné et d'Écran Large, modifiables dans les réglages.
 - **Achats Apple TV** : Apple ne les expose pas ; colle la liste des titres ou le CSV demandé sur privacy.apple.com. En option, les films achetés sont retirés du serveur (simulation et protections habituelles).
+
+## Studio Quiz
+
+La page `/studio` prépare les parties et sert d'écran (télé, tablette, ordinateur), à la maison comme par le tunnel.
+
+- Choisir d'abord un **code organisateur** : Réglages > Connexions et clés > Studio Quiz. Sans ce code, le Studio est fermé. Il n'ouvre rien d'autre dans l'application.
+- Plusieurs thèmes mélangés, préréglages, temps de réponse, enchaînement automatique, pause, reprise d'une partie depuis un autre appareil.
+- **Adresse fixe** (facultatif, compte Cloudflare gratuit) : ouvrir une fois « Workers & Pages » sur dash.cloudflare.com, créer un jeton API personnalisé avec les droits de compte « Workers Scripts : Modifier » et « Account Settings : Lire », puis le coller au même endroit. CinéMaison installe un relais `https://cinemaison.<compte>.workers.dev` et le met à jour quand l'adresse du tunnel change.
 
 ## Ne rien rater
 

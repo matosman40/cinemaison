@@ -76,55 +76,6 @@ function join(message = "") {
   root.replaceChildren(form);
   look();
 }
-// pour les joueurs à distance : ce que montre l'écran principal, sur leur téléphone
-const BLUR = {easy: 5, normal: 9, hard: 16}, CLIP = {easy: 25, normal: 19, hard: 8};
-const EMBED = "https://www.youtube-nocookie.com";
-function mediaNode(media, level, revealed) {
-  const node = el("div", {className: "playMedia"});
-  if (media.image) {
-    const image = el("img", {className: "quizImage", src: media.image, alt: ""});
-    const box = el("div", {className: "quizShot" + (media.tiles ? " tiled" : "")}, image);
-    if (media.tiles && !revealed) {
-      const cells = [...Array(24).keys()].sort(() => Math.random() - .5);
-      box.append(el("div", {className: "tiles"}, ...cells.map(rank => {
-        const cell = el("i");
-        cell.style.animationDelay = (rank + 1) * BLUR[level] / 16 + "s";
-        return cell;
-      })));
-    } else if (!media.tiles && !revealed) {
-      image.classList.add("blur");
-      image.style.animationDuration = BLUR[level] + "s";
-    }
-    node.append(box);
-  }
-  if (media.people) node.append(el("div", {className: "quizPeople" + (media.people.length > 3 ? " four" : "")}, ...media.people.map(p =>
-    el("span", {className: "actor"}, p.photo ? el("img", {src: p.photo, alt: ""}) : el("span", {className: "initial", textContent: p.name[0]}),
-      el("b", {textContent: p.name})))));
-  if (media.videos && !revealed) {
-    const v = media.videos[0], stage = el("div", {className: "quizStage"});
-    let sound = false;
-    const start = () => {
-      const frame = el("iframe", {title: "Extrait à deviner", allow: "autoplay; encrypted-media",
-        referrerPolicy: "strict-origin-when-cross-origin",
-        src: `${EMBED}/embed/${encodeURIComponent(v.key)}?autoplay=1&mute=${sound ? 0 : 1}&playsinline=1&controls=0` +
-          `&disablekb=1&fs=0&rel=0&iv_load_policy=3&hl=fr&start=${v.start}&end=${v.start + CLIP[level]}`});
-      stage.replaceChildren(el("div", {className: "quizFrame"}, frame));
-    };
-    const tools = el("div", {className: "quizTools"}, ...[["🔊 Avec le son", true], ["Revoir", false]].map(([label, loud]) => {
-      const b = el("button", {type: "button", textContent: label});
-      b.onclick = () => { sound = sound || loud; start(); };
-      return b;
-    }));
-    start();
-    node.append(stage, tools);
-  }
-  if (media.audio && !revealed) {
-    const audio = el("audio", {src: media.audio, controls: true, preload: "auto"});
-    audio.setAttribute("controlslist", "nodownload noplaybackrate");
-    node.append(audio);
-  }
-  return node;
-}
 const board = (rows, name) => el("ol", {className: "quizRank"}, ...rows.map(r => el("li", {className: r.name === name ? "first" : ""},
   el("span", {textContent: `${r.rank}. ${["🔴 ", "🔵 "][r.team] || ""}${r.name}`}), el("b", {textContent: r.score}))));
 const teamBoard = teams => el("div", {className: "teamBoard"}, ...teams.map(t => el("div", {className: "team" + t.team},
@@ -149,7 +100,7 @@ function draw(d) {
   const clock = root.querySelector(".playClock");
   if (clock) clock.textContent = d.left == null ? "" : d.left + " s";
   // on ne redessine que si quelque chose change, pour ne pas perdre un curseur ou un ordre en cours
-  const key = [d.phase, d.n, d.picked, d.hidden, d.half, d.thief, d.stealing, d.locked, d.buzz, d.mine, d.win, d.score,
+  const key = [d.paused, d.next_in, d.phase, d.n, d.picked, d.hidden, d.half, d.thief, d.stealing, d.locked, d.buzz, d.mine, d.win, d.score,
     d.phase === "question" ? "" : d.players].join();
   if (key === drawn) return;
   drawn = key;
@@ -191,6 +142,7 @@ function draw(d) {
     pad.reveal(d.answer, d.picked, null, d.win);
     return show(pad.node,
       d.media?.poster ? el("img", {className: "playPoster", src: d.media.poster, alt: ""}) : "",
+      d.next_in == null ? "" : el("p", {className: "playNote", textContent: d.paused ? "⏸ En pause" : `Question suivante dans ${d.next_in} s`}),
       el("div", {className: "quizAnswer " + (d.win ? "win" : "lose")}, el("div", {},
         el("p", {className: "verdict", textContent: d.win ? `Bravo ! +${d.gained}` : d.picked == null ? "Pas de réponse." : "Raté."}),
         el("b", {textContent: d.title}), d.streak > 1 ? el("p", {className: "quizGain", textContent: `🔥 ${d.streak} d'affilée`}) : "",
@@ -204,6 +156,7 @@ function draw(d) {
     return show(time, press,
       el("p", {className: "playNote", textContent: d.locked ? "Raté pour cette question." : d.buzz ? `${d.buzz} répond…` : "Le premier qui buzze répond."}));
   }
+  if (d.paused) return show(el("p", {className: "quizWait", textContent: "⏸"}), el("p", {className: "playNote", textContent: "Partie en pause."}));
   if (d.picked != null) pad.lock();
   const joker = (label, kind, on) => {
     const b = el("button", {type: "button", className: "joker", textContent: label, disabled: !on});

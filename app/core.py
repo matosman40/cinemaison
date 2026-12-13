@@ -25,7 +25,7 @@ BRANDS = {
     "Crunchyroll": {"crunchyroll"},
 }
 MY_PLATFORMS = ("Canal+", "Prime Video", "Apple TV+", "Paramount+", "OCS")   # pré-cochées
-SECRETS = ("plex_token", "radarr_key", "sonarr_key", "tmdb_key", "family_code", "trakt_secret", "omdb_key", "youtube_key")
+SECRETS = ("plex_token", "radarr_key", "sonarr_key", "tmdb_key", "family_code", "trakt_secret", "omdb_key", "youtube_key", "studio_code", "cf_token")
 
 DEFAULTS = {
     "plex_url": "", "plex_token": "",
@@ -62,6 +62,9 @@ DEFAULTS = {
     "purchases_delete": False,   # supprimer du serveur les films achetés sur Apple TV
     "youtube_key": "",           # vidéos lore, théories et actus dans les fiches (API YouTube, gratuite)
     "omdb_key": "",              # notes Rotten Tomatoes et Metacritic (omdbapi.com, gratuit)
+    "studio_code": "",           # code organisateur du Studio Quiz (vide : Studio fermé)
+    "cf_token": "",              # jeton Cloudflare : adresse fixe du quiz
+    "cf_account": "",            # identifiant du compte, si le jeton ne permet pas de le lire
     "jd_url": "",                # API locale de JDownloader (facultatif)
     "tv_url": "",                # programme TV au format XMLTV (vide = XML TV Fr)
     "tv_alerts": True,           # rappel avant un programme favori
