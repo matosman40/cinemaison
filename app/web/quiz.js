@@ -495,6 +495,7 @@ function hostLobby(d) {
           await navigator.clipboard.writeText(url);
           toast("Lien copié : envoyez-le aux joueurs.");
         })) : "")),
+    d.problem ? el("p", {className: "mut small center", textContent: d.problem}) : "",
     list, el("div", {className: "quizFoot"}, go));
   let joined = 0;
   host.update = now => {

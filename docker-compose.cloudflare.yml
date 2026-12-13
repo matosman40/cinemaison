@@ -7,6 +7,9 @@ services:
     container_name: cinemaison
     image: ghcr.io/matosman40/plexnettoyeur:latest
     restart: unless-stopped
+    # réseau commun aux deux conteneurs : sans lui ils ne se trouvent pas par leur nom
+    networks:
+      - cinemaison
     ports:
       - "8787:8787"
     environment:
@@ -24,8 +27,13 @@ services:
     image: cloudflare/cloudflared:latest
     restart: unless-stopped
     command: tunnel --no-autoupdate --metrics 0.0.0.0:2000 --url http://cinemaison:8788
+    networks:
+      - cinemaison
     depends_on:
       - cinemaison
+networks:
+  cinemaison:
+    name: cinemaison
 x-casaos:
   architectures:
     - amd64

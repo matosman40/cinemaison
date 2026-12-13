@@ -178,7 +178,7 @@ def _holder(room):
 def _screen(code, room):
     """Ce que l'écran principal affiche."""
     _tick(room)
-    out = {"code": code, "public": room["public"], "phase": room["phase"], "n": room["n"], "version": room["version"],
+    out = {"code": code, "public": room["public"], "problem": room["problem"], "phase": room["phase"], "n": room["n"], "version": room["version"],
            "total": len(room["questions"]), "players": _ranking(room), "teams": _teams(room), "left": _left(room),
            "limit": None, "buzzer": room["buzzer"], "buzz": _holder(room)}
     if room["phase"] in ("question", "reveal"):
@@ -200,7 +200,7 @@ def create(body):
     questions = quiz.build(str(body.get("mode", "mix")), body.get("each", 10), bool(body.get("family")),
                            str(body.get("level", "progressive")), final=bool(body.get("final")),
                            free=bool(body.get("free")))["questions"]
-    public = tunnel.address()
+    public, problem = tunnel.status()
     digits = 6 if public else 4                          # sur Internet, un code plus long
     with lock:
         now = time.time()
@@ -213,7 +213,7 @@ def create(body):
             code = str(secrets.randbelow(9 * 10 ** (digits - 1)) + 10 ** (digits - 1))
         room = rooms[code] = {"questions": questions, "timer": bool(body.get("timer")), "teams": bool(body.get("teams")),
                               "buzzer": bool(body.get("buzzer")), "phase": "lobby", "n": 0, "version": 0, "players": {},
-                              "touched": now, "started": now, "buzz": None, "buzzed": 0, "public": public}
+                              "touched": now, "started": now, "buzz": None, "buzzed": 0, "public": public, "problem": problem}
         return _screen(code, room)
 
 
