@@ -30,6 +30,7 @@ téléchargés chaque semaine, pour un usage personnel uniquement. Information c
 - **Extraits** : sur chaque film, série ou émission, les extraits YouTube (dans l'application avec une clé YouTube, sinon sur YouTube).
 - **Connexions et clés** : tous les services au même endroit, avec un test par service, « Tout tester » et « Synchroniser maintenant ».
 - **Apparence** : clair, sombre ou comme le téléphone.
+- **Notes Metacritic** dans les listes et les fiches (clé OMDb).
 - **Quiz en famille (extraits vidéo, difficulté progressive ou fixe, à plusieurs avec chacun son téléphone via QR code, combos, joker, mode survie et grades)** : rébus, blind test, image mystère, acteurs, résumés et émissions TV, sur les titres les plus connus, de 1 à 6 joueurs.
 - **Actus liées** : filtre films ou séries, lien vers la fiche citée, et articles du titre dans chaque fiche.
 - **Sauvegarde automatique** chaque semaine dans `/data/sauvegardes` (quatre gardées) et contrôle de santé du conteneur.

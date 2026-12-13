@@ -48,8 +48,12 @@ function picture(src, className, fallback) {
 const GREAT = 8;
 const great = r => (r?.imdb || 0) >= GREAT;
 const imdbBadge = v => el("span", {className: "score imdb" + (v >= GREAT ? " top" : ""), textContent: (v >= GREAT ? "★ " : "") + "IMDb " + v.toFixed(1)});
-const note = r => r.imdb ? imdbBadge(r.imdb)
-  : r.tmdb ? el("span", {className: "score", textContent: "TMDB " + r.tmdb.toFixed(1)}) : "";
+// couleurs habituelles de Metacritic : vert à partir de 61, jaune à partir de 40
+const metaBadge = v => el("span", {className: "score meta " + (v >= 61 ? "good" : v >= 40 ? "mid" : "low"), textContent: "Metacritic " + Math.round(v)});
+const note = r => {
+  const main = r.imdb ? imdbBadge(r.imdb) : r.tmdb ? el("span", {className: "score", textContent: "TMDB " + r.tmdb.toFixed(1)}) : "";
+  return Number(r.meta) > 0 ? el("span", {className: "notes"}, main, metaBadge(Number(r.meta))) : main;
+};
 const chip = text => el("span", {className: "tag", textContent: text});
 const empty = text => el("p", {className: "empty", textContent: text});
 const button = (label, className, onclick, name) => {
@@ -886,9 +890,11 @@ async function loadRatings(box, r, ticket) {
   let d;
   try { d = await api("/api/ratings?" + new URLSearchParams({type: r.type, id: r.id, title: r.title})); } catch { return; }
   if (ticket !== whereTicket) return;
-  box.replaceChildren(d.rt ? chip(`Rotten Tomatoes ${d.rt} %`) : "", d.meta ? chip(`Metacritic ${d.meta}/100`) : "",
+  box.replaceChildren(d.meta ? metaBadge(Number(d.meta)) : "", d.rt ? chip(`Rotten Tomatoes ${d.rt} %`) : "",
     el("a", {className: "tag out", textContent: "Voir sur AlloCiné", href: d.allocine, target: "_blank", rel: "noopener noreferrer"}),
-    d.error ? el("p", {className: "mut small", textContent: d.error}) : "");
+    d.error ? el("p", {className: "mut small", textContent: d.error}) : "",
+    !d.has_key ? el("p", {className: "mut small", textContent: "Pour voir Metacritic et Rotten Tomatoes : ajoutez une clé OMDb gratuite dans Réglages, Connexions et clés."})
+      : !d.meta && !d.error ? el("p", {className: "mut small", textContent: "Pas de note Metacritic pour ce titre."}) : "");
 }
 const player = new Audio();
 let playing = null;
@@ -1268,7 +1274,7 @@ function badges(m) {
   if (m.imdb) out.push(imdbBadge(m.imdb));
   if (m.tmdb) out.push(el("span", {className: "score", textContent: "TMDB " + m.tmdb.toFixed(1)}));
   if (m.rt) out.push(el("span", {className: "score", textContent: "Rotten " + Math.round(m.rt) + " %"}));
-  if (m.meta) out.push(el("span", {className: "score", textContent: "Metacritic " + Math.round(m.meta)}));
+  if (m.meta) out.push(metaBadge(m.meta));
   if (!m.imdb && !m.tmdb && m.audience) out.push(el("span", {className: "score", textContent: "Public " + m.audience.toFixed(1)}));
   if (m.mine) out.push(el("span", {className: "score mine", textContent: "Ma note " + m.mine}));
   return out.length ? out : [chip("Sans note")];
@@ -2476,9 +2482,10 @@ document.addEventListener("visibilitychange", () => {
   if (tab === "home" && Date.now() - homeTime > 30 * 60000) loadHome();
 });
 
-/* quiz en famille : extraits vidéo, rébus, blind test, images, acteurs, résumés, émissions */
+/* quiz en famille : chansons, jeux vidéo, extraits vidéo, rébus, blind test, images, acteurs, résumés, émissions */
 const GAMES = [["mix", "🎲", "Mélange", "Un peu de tout"], ["video", "🎬", "Extraits vidéo", "Reconnaître la scène"],
-  ["music", "🎵", "Blind test", "À l'oreille"], ["rebus", "🧩", "Rébus", "Des emojis à décoder"],
+  ["music", "🎵", "Musiques de films", "Blind test"],
+  ["songs", "🎤", "Chansons", "Titre et artiste"], ["games", "🕹️", "Jeux vidéo", "Images, sons, rébus"], ["rebus", "🧩", "Rébus", "Des emojis à décoder"],
   ["image", "🖼️", "Image mystère", "Elle sort du flou"], ["cast", "🎭", "Acteurs", "Trois visages"],
   ["story", "📖", "Résumé", "Titre masqué"], ["tv", "📺", "Émissions TV", "En rébus"]];
 // niveau : secondes d'extrait, secondes pour que l'image soit nette, chrono

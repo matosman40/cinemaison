@@ -1,5 +1,6 @@
 """Notes d'un titre hors IMDb : Rotten Tomatoes et Metacritic (OMDb), lien vers AlloCiné."""
 import os
+import threading
 import time
 import urllib.parse
 
@@ -61,3 +62,55 @@ def of(kind, tmdb_id, title):
     link = (f"https://www.allocine.fr/{page}{hit['allocine']}.html" if hit["allocine"]
             else "https://www.allocine.fr/rechercher/?q=" + urllib.parse.quote(str(title)[:80]))
     return {"rt": hit["rt"], "meta": hit["meta"], "allocine": link, "has_key": bool(cfg["omdb_key"]), "error": error}
+
+
+# notes Metacritic dans les listes : lues dans le cache, complétées peu à peu en arrière-plan
+DAILY = 250                  # OMDb gratuit : 1000 demandes par jour, on en laisse pour les fiches
+_queue, _tried = {}, set()
+_day, _worker = [0, 0], threading.Lock()
+
+
+def _fill():
+    with _worker:
+        while _queue:
+            kind, number = next(iter(_queue))
+            title = _queue.pop((kind, number))
+            try:
+                of(kind, number, title)
+            except (RuntimeError, ValueError, KeyError, TypeError, OSError):
+                pass                                        # la fiche redemandera
+            time.sleep(0.2)
+
+
+def attach(data):
+    """Une copie de la liste, avec la note Metacritic des films et séries déjà connus."""
+    cfg = core.config()
+    if not cfg["omdb_key"] or not cfg["tmdb_key"]:
+        return data
+    cache = core._load("ratings.json", {})
+    today = int(time.time() // 86400)
+    if _day[0] != today:
+        _day[:] = [today, 0]
+        _tried.clear()
+
+    def walk(x):
+        if isinstance(x, list):
+            return [walk(v) for v in x]
+        if not isinstance(x, dict):
+            return x
+        out = {k: walk(v) for k, v in x.items()}
+        kind, number = out.get("type"), out.get("id")
+        if kind in ("movie", "tv") and isinstance(number, int) and "title" in out:
+            hit = cache.get(f"{kind}:{number}")
+            if hit and hit.get("meta"):
+                out["meta"] = hit["meta"]
+            elif not hit and (kind, number) not in _tried and _day[1] < DAILY:
+                _tried.add((kind, number))
+                _queue[(kind, number)] = out["title"]
+                _day[1] += 1
+        return out
+
+    out = walk(data)
+    if _queue and not _worker.locked():
+        threading.Thread(target=_fill, daemon=True).start()
+    return out

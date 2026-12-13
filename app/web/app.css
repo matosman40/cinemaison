@@ -585,3 +585,10 @@ dialog.hosting .quizPeople{max-width:min(100%,62vh)}
   .answers .answer,.answers .answer.right,.answers .answer.wrong,.quizPrompt,.quizEmoji,.quizText,.quizDisc,.quizShot,.quizStage,
   .quizPeople .actor,.quizRank li,.quizRecap li,.quizWait,.quizClock.urgent span,.burst{animation:none}
 }
+/* notes Metacritic */
+.score.meta.good,.row .score.meta.good,#sheetBody .score.meta.good{background:#00a344;color:#fff}
+.score.meta.mid,.row .score.meta.mid,#sheetBody .score.meta.mid{background:#ffbd3f;color:#111}
+.score.meta.low,.row .score.meta.low,#sheetBody .score.meta.low{background:#d13b3b;color:#fff}
+.notes{display:inline-flex;flex-wrap:wrap;gap:4px;align-items:center}
+.cover .notes{position:absolute;left:6px;right:6px;bottom:6px}
+.cover .notes .score{position:static}

@@ -6,9 +6,10 @@ from concurrent.futures import ThreadPoolExecutor
 
 import core
 import music
+import quiz_extra
 import tv
 
-MODES = ("mix", "video", "rebus", "music", "image", "cast", "story", "tv")
+MODES = ("mix", "video", "rebus", "music", "songs", "games", "image", "cast", "story", "tv")
 
 # rébus : (emojis, titre, pour toute la famille)
 FILMS = [("🦁👑", "Le Roi lion", 1), ("❄️👸⛄", "La Reine des neiges", 1), ("🚢🧊💔", "Titanic", 1),
@@ -231,7 +232,7 @@ def draw(mode, count, family, level, seen):
     _level.set(level)
     cfg = core.config()
     keep = lambda rows: [r for r in rows if r[-1] or not family]
-    kinds = [mode] if mode != "mix" else ["rebus", "music"] + (["video", "image", "cast", "story"] if cfg["tmdb_key"] else []) + ["tv"]
+    kinds = [mode] if mode != "mix" else ["rebus", "music", "songs", "games"] + (["video", "image", "cast", "story"] if cfg["tmdb_key"] else []) + ["tv"]
     if not cfg["tmdb_key"] and mode in ("video", "image", "cast", "story"):
         raise RuntimeError("Ce jeu a besoin de la clé TMDB (Réglages > Connexions et clés).")
     pools = famous(family, level) if {"video", "image", "cast", "story"} & set(kinds) else {"movie": [], "tv": []}
@@ -241,6 +242,7 @@ def draw(mode, count, family, level, seen):
                       + [lambda e=e: rebus(e, SERIES, "tv", "série") for e in series])
     stock["tv"] = [lambda e=e: rebus(e, SHOWS, "show", "émission") for e in shows]
     stock["music"] = [lambda e=e: music_question(e) for e in keep(TUNES)]
+    stock.update(quiz_extra.jobs(family, choices))
     every = pools["movie"] + pools["tv"]
     for name, make in (("video", video_question), ("image", image_question), ("cast", cast_question), ("story", story_question)):
         stock[name] = [lambda x=x, make=make: make(x, pools[x["kind"]]) for x in every]
@@ -261,7 +263,7 @@ def draw(mode, count, family, level, seen):
                     seen.add(q["title"])
                     out.append({**q, "level": level})
         for q in out:
-            if q["type"] in ("rebus", "music") and q["kind"] != "show":
+            if q["type"] in ("rebus", "music") and q["kind"] in ("movie", "tv"):
                 q.update(safely(lambda q=q: poster(q["kind"], q["title"])) or {})
     if not out:
         raise RuntimeError("Aucune question disponible pour le moment (Apple ou TMDB ne répond pas).")

@@ -391,7 +391,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, library.reviews(q.get("k", "0")))
             elif url.path == "/api/releases":
                 key = f"releases:{q.get('period', 'week')}:{q.get('source', 'tendances')}"
-                self.reply(200, cache.get(key, 900, lambda: discover.releases(q)))
+                self.reply(200, ratings.attach(cache.get(key, 900, lambda: discover.releases(q))))
             elif url.path == "/api/quiz":
                 self.reply(200, quiz.build(q.get("mode", "mix"), q.get("count", 10), q.get("family") == "1",
                                            q.get("level", "normal"), q.get("players", 1)))
@@ -405,13 +405,13 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, youtube.videos(q.get("topic"), q.get("title", ""), q.get("type")))
             elif url.path == "/api/theme":
                 key = "theme:" + "&".join(f"{k}={v}" for k, v in sorted(q.items()))
-                self.reply(200, cache.get(key, 1800, lambda: themes.search(q)))
+                self.reply(200, ratings.attach(cache.get(key, 1800, lambda: themes.search(q))))
             elif url.path == "/api/gems":
                 key = f"gems:{q.get('days', '30')}:{q.get('min', '7')}"
-                self.reply(200, cache.get(key, 3 * 3600, lambda: discover.gems(q)))
+                self.reply(200, ratings.attach(cache.get(key, 3 * 3600, lambda: discover.gems(q))))
             elif url.path == "/api/discover":
                 key = "discover:" + "&".join(f"{k}={v}" for k, v in sorted(q.items()))
-                self.reply(200, cache.get(key, 900, lambda: discover.discover(q)))
+                self.reply(200, ratings.attach(cache.get(key, 900, lambda: discover.discover(q))))
             elif url.path == "/api/genres":
                 self.reply(200, discover.genres(q.get("type", "")))
             elif url.path == "/api/search":

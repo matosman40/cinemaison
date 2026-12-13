@@ -765,11 +765,25 @@ def main():
     core.tmdb = fake_tmdb
     music.apple = lambda path, **p: {"results": [{"previewUrl": "https://audio-ssl.itunes.apple.com/a.m4a", "trackName": "Theme",
         "artistName": "John Williams Hans Zimmer Klaus Badelt James Horner Silvestri Conti Schifrin Shore Parker Tiersen Morricone Mancini Faltermeyer Djawadi Dixon Rembrandts Krull Elfman"}]}
+    import quiz_extra
+    everyone = " ".join([s[1] for s in quiz_extra.SONGS] + [g[3] for g in quiz_extra.GAMES if g[3]])
+    films_apple = music.apple
+    def fake_apple(path, **p):
+        song = next((s for s in quiz_extra.SONGS if p["term"] == f"{s[1]} {s[0]}"), None)
+        if song:
+            return {"results": [{"previewUrl": "https://audio-ssl.itunes.apple.com/s.m4a", "trackName": song[0], "artistName": song[1]}]}
+        if any(p["term"] == g[4] for g in quiz_extra.GAMES):
+            return {"results": [{"previewUrl": "https://audio-ssl.itunes.apple.com/g.m4a", "trackName": "Theme", "artistName": everyone}]}
+        return films_apple(path, **p)
+    music.apple = fake_apple
+    quiz_extra._steam.update({g[1]: {"screenshots": [{"path_full": "https://cdn.example/s.jpg"}], "metacritic": {"score": 90}}
+                              for g in quiz_extra.GAMES if g[1]})
     core.save_config({"tmdb_key": "clef-de-test"})
     try:
         for mode in quiz.MODES:
             got = quiz.build(mode, 6)["questions"]
-            assert len(got) == 6 and (mode == "mix" or {x["type"] for x in got} == {"rebus" if mode == "tv" else mode}), (mode, got)
+            assert len(got) == 6 and (mode in ("mix", "games") or {x["type"] for x in got} == {{"tv": "rebus", "songs": "music"}.get(mode, mode)}), (mode, got)
+            assert mode != "games" or {x["kind"] for x in got} == {"game"}, got
             assert all(x["choices"][x["answer"]] == x["title"] and len(set(x["choices"])) == 4 for x in got), got
         for level, size in (("easy", 3), ("normal", 4), ("hard", 6)):
             for mode in quiz.MODES:
@@ -778,6 +792,17 @@ def main():
         got = quiz.build("rebus", 10, level="progressive", players=2)["questions"]
         assert [x["level"] for x in got] == ["easy"] * 4 + ["normal"] * 4 + ["hard"] * 2, got
         assert len({x["title"] for x in got}) == 10 and len(got[-1]["choices"]) == 6
+        import ratings
+        old = core.config()["omdb_key"]
+        core.save_config({"omdb_key": "cle"})
+        core._save("ratings.json", {"movie:5": {"meta": "74", "t": 0}})
+        real_of, ratings.of = ratings.of, lambda *a: None
+        try:
+            listed = ratings.attach({"movies": [{"type": "movie", "id": 5, "title": "A"}, {"type": "movie", "id": 6, "title": "B"}]})
+            assert [m.get("meta") for m in listed["movies"]] == ["74", None], listed
+        finally:
+            ratings.of = real_of
+            core.save_config({"omdb_key": old})
         clips = quiz.build("video", 3)["questions"][0]["videos"]
         assert [(v["key"], v["start"]) for v in clips] == [("def", 3), ("abc", 20)], clips
     finally:
