@@ -30,6 +30,7 @@ import news
 import planning
 import quiz
 import room
+import quiz_match
 import purchases
 import ratings
 import shows
@@ -49,7 +50,8 @@ if ENV_PASSWORD == "change-moi":
 PORT = int(os.environ.get("PORT", "8787"))
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 PUBLIC = {"/icon.png": "image/png", "/manifest.json": "application/manifest+json",
-          "/app.css": "text/css", "/app.js": "text/javascript", "/qr.js": "text/javascript", "/fx.js": "text/javascript",
+          "/app.css": "text/css", "/app.js": "text/javascript", "/qr.js": "text/javascript", "/fx.js": "text/javascript", "/quiz.js": "text/javascript", "/quizui.js": "text/javascript",
+          "/quiz.css": "text/css",
           "/play.js": "text/javascript", "/font.woff2": "font/woff2"}
 # aucune ressource externe en dehors des images
 CSP = ("default-src 'self'; img-src 'self' https: data:; object-src 'none'; "
@@ -267,6 +269,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.file("index.html", "text/html")
             if url.path == "/jouer":                    # page des joueurs du quiz, sans mot de passe
                 return self.file("play.html", "text/html")
+            if url.path == "/api/play/peek":
+                return self.reply(200, room.peek(parse_qs(url.query).get("code", [""])[0]))
             if url.path == "/api/play/state":
                 q = parse_qs(url.query)
                 return self.reply(200, room.view(q.get("code", [""])[0], q.get("token", [""])[0]))
@@ -394,7 +398,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, ratings.attach(cache.get(key, 900, lambda: discover.releases(q))))
             elif url.path == "/api/quiz":
                 self.reply(200, quiz.build(q.get("mode", "mix"), q.get("count", 10), q.get("family") == "1",
-                                           q.get("level", "normal"), q.get("players", 1)))
+                                           q.get("level", "normal"), q.get("players", 1),
+                                           q.get("final") == "1", q.get("free") == "1"))
             elif url.path == "/api/room":
                 self.reply(200, room.screen(q.get("code", "")))
             elif url.path == "/api/show":
@@ -469,6 +474,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(401, {"error": "mot de passe incorrect"})
             if self.path == "/api/play/join":
                 return self.reply(200, room.join(body))
+            if self.path == "/api/play/buzz":
+                return self.reply(200, room.buzz(body))
+            if self.path == "/api/play/joker":
+                return self.reply(200, room.joker(body))
             if self.path == "/api/play/answer":
                 return self.reply(200, room.answer(body))
             if self.path == "/api/logout":
@@ -487,6 +496,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, library.family_keep(body["id"], body.get("name", "")))
             if role != "admin":
                 return self.reply(403, {"error": "réservé à l'administrateur"})
+            if self.path == "/api/quiz/check":
+                return self.reply(200, {"ok": quiz_match.matches(body.get("answer", ""), [str(a) for a in body.get("accept", [])][:12])})
+            if self.path == "/api/room/accept":
+                return self.reply(200, room.accept(body))
+            if self.path == "/api/quiz/report":
+                return self.reply(200, quiz.report(body.get("key", "")))
             if self.path == "/api/room":
                 return self.reply(200, room.create(body))
             if self.path == "/api/room/next":

@@ -2,14 +2,19 @@
 import contextvars
 import random
 import re
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 import core
 import music
 import quiz_extra
+import quiz_match
+import quiz_more
 import tv
 
-MODES = ("mix", "video", "rebus", "music", "songs", "games", "image", "cast", "story", "tv")
+MODES = ("mix", "video", "image", "poster", "cast", "intrus", "story", "year", "order", "music", "songs",
+         "games", "rebus", "brain", "tv", "plex")
+NEEDS_TMDB = ("video", "image", "poster", "cast", "intrus", "story", "year", "order")
 
 # rébus : (emojis, titre, pour toute la famille)
 FILMS = [("🦁👑", "Le Roi lion", 1), ("❄️👸⛄", "La Reine des neiges", 1), ("🚢🧊💔", "Titanic", 1),
@@ -29,7 +34,15 @@ FILMS = [("🦁👑", "Le Roi lion", 1), ("❄️👸⛄", "La Reine des neiges"
          ("🧚🥄🍮", "Le Fabuleux Destin d'Amélie Poulain", 1), ("🏛️🐫👑", "Astérix et Obélix : Mission Cléopâtre", 1),
          ("👨‍🚀🥔🔴", "Seul sur Mars", 1), ("🗡️🏟️🐅", "Gladiator", 0), ("🦍🏙️✈️", "King Kong", 0),
          ("🎤🐨🎭", "Tous en scène", 1), ("🐶⚫⚪", "Les 101 Dalmatiens", 1), ("👱‍♀️💗🚗", "Barbie", 1),
-         ("🐝🎬🍯", "Bee Movie", 1), ("🐧💃❄️", "Happy Feet", 1), ("🦕🥚🐿️", "L'Âge de glace", 1)]
+         ("🐝🎬🍯", "Bee Movie", 1), ("🐧💃❄️", "Happy Feet", 1), ("🦕🥚🐿️", "L'Âge de glace", 1),
+         ("🧊🗿🦌", "La Reine des neiges 2", 1), ("🕸️👦🌌", "Spider-Man : New Generation", 1),
+         ("🐒👑🌴", "La Planète des singes", 1), ("🎩🍫🏭", "Charlie et la Chocolaterie", 1),
+         ("🧙‍♀️👠🌪️", "Le Magicien d'Oz", 1), ("🚂❄️🎅", "Le Pôle express", 1), ("🐜🏗️🍃", "1001 pattes", 1),
+         ("🦊🐰🚓", "Zootopie", 1), ("🔨⚡🛡️", "Thor", 1), ("🤵🍸🔫", "Skyfall", 0),
+         ("🧔🏝️🏐", "Seul au monde", 1), ("🎹🚢🌊", "La Légende du pianiste sur l'océan", 1),
+         ("🧤🏁🏎️", "Le Mans 66", 1), ("🐎🌾💂", "Cheval de guerre", 1), ("🪐🏜️🐛", "Dune", 0),
+         ("💣☢️🎩", "Oppenheimer", 0), ("👨‍👦🐟🔫", "Le Parrain", 0), ("🛸🌎💥", "Independence Day", 1),
+         ("👩‍🚀🛰️🌍", "Gravity", 1), ("🐕🚉⏳", "Hatchi", 1)]
 SERIES = [("🧪👨‍🏫💰", "Breaking Bad", 0), ("🐉❄️👑", "Game of Thrones", 0), ("🙃🚲🔦", "Stranger Things", 0),
           ("🟢🔺🦑", "Squid Game", 0), ("🎭💰🏦", "La Casa de Papel", 0), ("☕🛋️👫", "Friends", 1),
           ("🟡👨‍👩‍👧‍👦🍩", "Les Simpson", 1), ("🧟🤠🚶", "The Walking Dead", 0), ("✈️🏝️❓", "Lost", 0),
@@ -134,7 +147,7 @@ def famous(family, level="normal"):
             found = core.tmdb(cfg, f"/discover/{kind}", language="fr-FR", sort_by="vote_count.desc",
                               include_adult="false", page=page, **extra).get("results", [])
             out[kind] += [{"id": x["id"], "kind": kind, "title": x.get("title") or x.get("name", ""),
-                           "summary": x.get("overview", ""), "backdrop": x.get("backdrop_path"),
+                           "summary": x.get("overview", ""), "backdrop": x.get("backdrop_path"), "original": x.get("original_title") or x.get("original_name") or "", "date": x.get("release_date") or x.get("first_air_date") or "",
                            "poster": x.get("poster_path")} for x in found]
     return out
 
@@ -205,12 +218,63 @@ def safely(job):
         return None
 
 
-def build(mode="mix", count=10, family=False, level="normal", players=1):
+def right(q, value):
+    """La réponse est-elle bonne ? L'année tolère un petit écart selon le niveau."""
+    if q.get("ask") == "year":
+        return isinstance(value, int) and abs(value - q["answer"]) <= q["tolerance"]
+    return value == q["answer"]
+
+
+def report(key):
+    """Une question signalée comme ratée ne revient plus."""
+    key = str(key)[:200]
+    with core.file_lock:
+        hidden = core._load("quiz_hidden.json", [])
+        if key and key not in hidden:
+            core._save("quiz_hidden.json", (hidden + [key])[-2000:])
+    return {"ok": True}
+
+
+def remember(questions):
+    with core.file_lock:
+        seen = core._load("quiz_seen.json", {})
+        now = time.time()
+        seen.update({q["key"]: now for q in questions})
+        core._save("quiz_seen.json", dict(sorted(seen.items(), key=lambda kv: kv[1])[-6000:]))
+
+
+def finale(questions, players):
+    """La dernière manche compte double : un, deux ou trois tours selon la longueur."""
+    rounds = len(questions) // players
+    for q in questions[len(questions) - players * (1 if rounds <= 5 else 2 if rounds <= 10 else 3):]:
+        q["double"] = True
+
+
+def write_in(questions):
+    """Sans propositions : les questions dont la réponse est un titre s'écrivent à la main."""
+    for q in questions:
+        if q.get("ask") or q["type"] == "intrus":
+            continue
+        title = q["choices"][q["answer"]]
+        artist = re.search(r"\(([^)]*)\)$", title)
+        accept = [title, q["title"], q.get("original", "")]
+        if artist and q["kind"] == "song":
+            accept.append(f"{title[:artist.start()]} {artist.group(1)}")
+        q.update(free=True, accept=list(dict.fromkeys(a for a in accept if a)), hint=quiz_match.shape(title))
+
+
+def build(mode="mix", count=10, family=False, level="normal", players=1, final=False, free=False):
     """La partie : un niveau fixe, ou « progressive » (de facile à difficile, tour après tour)."""
     count = max(3, min(int(count), 60))
-    if level != "progressive":
-        return {"questions": draw(mode, count, family, level, set())}
     players = max(1, min(int(players), 6))
+    if level != "progressive":
+        out = draw(mode, count, family, level, set())
+        remember(out)
+        if free:
+            write_in(out)
+        if final:
+            finale(out, players)
+        return {"questions": out}
     rounds = max(1, count // players)
     steps = [r * 3 // rounds for r in range(rounds)]            # le même niveau pour tous les joueurs d'un tour
     out, seen = [], set()
@@ -221,33 +285,54 @@ def build(mode="mix", count=10, family=False, level="normal", players=1):
             except RuntimeError:
                 if not out and step == steps[-1]:
                     raise
+    remember(out)
+    if free:
+        write_in(out)
+    if final:
+        finale(out, players)
     return {"questions": out}
 
 
 def draw(mode, count, family, level, seen):
-    """Des questions prêtes à jouer ; celles qui échouent sont remplacées."""
+    """Des questions prêtes à jouer, les jamais vues d'abord ; celles qui échouent sont remplacées."""
     if mode not in MODES:
         raise RuntimeError("Jeu inconnu.")
     level = level if level in LEVELS else "normal"
     _level.set(level)
     cfg = core.config()
     keep = lambda rows: [r for r in rows if r[-1] or not family]
-    kinds = [mode] if mode != "mix" else ["rebus", "music", "songs", "games"] + (["video", "image", "cast", "story"] if cfg["tmdb_key"] else []) + ["tv"]
-    if not cfg["tmdb_key"] and mode in ("video", "image", "cast", "story"):
+    if mode == "mix":
+        kinds = ["rebus", "brain", "music", "songs", "games", "tv"] + (list(NEEDS_TMDB) if cfg["tmdb_key"] else [])
+        random.shuffle(kinds)
+    else:
+        kinds = [mode]
+    if not cfg["tmdb_key"] and mode in NEEDS_TMDB:
         raise RuntimeError("Ce jeu a besoin de la clé TMDB (Réglages > Connexions et clés).")
-    pools = famous(family, level) if {"video", "image", "cast", "story"} & set(kinds) else {"movie": [], "tv": []}
-    stock = {}
-    films, series, shows = keep(FILMS), keep(SERIES), keep(SHOWS)
-    stock["rebus"] = ([lambda e=e: rebus(e, FILMS, "movie", "film") for e in films]
-                      + [lambda e=e: rebus(e, SERIES, "tv", "série") for e in series])
-    stock["tv"] = [lambda e=e: rebus(e, SHOWS, "show", "émission") for e in shows]
-    stock["music"] = [lambda e=e: music_question(e) for e in keep(TUNES)]
-    stock.update(quiz_extra.jobs(family, choices))
+    pools = famous(family, level) if set(NEEDS_TMDB) & set(kinds) else {"movie": [], "tv": []}
     every = pools["movie"] + pools["tv"]
+    dated = [x for x in every if x["date"][:4].isdigit()]
+    stock = {}                  # par jeu : des (identifiant, préparation de la question)
+    stock["rebus"] = ([(f"rebus:{e[1]}", lambda e=e: rebus(e, FILMS, "movie", "film")) for e in keep(FILMS)]
+                      + [(f"rebus:{e[1]}", lambda e=e: rebus(e, SERIES, "tv", "série")) for e in keep(SERIES)])
+    stock["tv"] = [(f"tv:{e[1]}", lambda e=e: rebus(e, SHOWS, "show", "émission")) for e in keep(SHOWS)]
+    stock["music"] = [(f"music:{e[0]}", lambda e=e: music_question(e)) for e in keep(TUNES)]
+    stock["brain"] = quiz_more.brain_jobs(family, choices, FILMS)
+    stock.update(quiz_extra.jobs(family, choices))
     for name, make in (("video", video_question), ("image", image_question), ("cast", cast_question), ("story", story_question)):
-        stock[name] = [lambda x=x, make=make: make(x, pools[x["kind"]]) for x in every]
-    for jobs in stock.values():
+        stock[name] = [(f"{name}:{x['kind']}:{x['id']}", lambda x=x, make=make: make(x, pools[x["kind"]])) for x in every]
+    stock["poster"] = [(f"poster:{x['kind']}:{x['id']}", lambda x=x: quiz_more.poster_question(x, pools[x["kind"]], choices, reveal))
+                       for x in every]
+    stock["intrus"] = [(f"intrus:{x['kind']}:{x['id']}", lambda x=x, o=o: quiz_more.intruder_question(x, o, reveal))
+                       for kind in pools for x, o in zip(pools[kind], pools[kind][1:] + pools[kind][:1])]
+    stock["year"] = [(f"year:{x['kind']}:{x['id']}", lambda x=x: quiz_more.year_question(x, level, reveal)) for x in dated]
+    films = [x for x in pools["movie"] if x["date"][:4].isdigit()]
+    stock["order"] = [("order:" + str(x["id"]), lambda: quiz_more.order_question(films)) for x in films]
+    stock["plex"] = quiz_more.plex_jobs(family, choices, masked) if mode == "plex" else []
+    history, hidden = core._load("quiz_seen.json", {}), set(core._load("quiz_hidden.json", []))
+    for name, jobs in stock.items():
         random.shuffle(jobs)
+        # la fin de la liste est servie en premier : les jamais vues, puis les plus anciennes
+        stock[name] = sorted((j for j in jobs if j[0] not in hidden), key=lambda j: -history.get(j[0], 0))
     out = []
     with ThreadPoolExecutor(6) as pool:
         while len(out) < count and any(stock[k] for k in kinds):
@@ -258,14 +343,15 @@ def draw(mode, count, family, level, seen):
                     kind = next(k for k in kinds if stock[k])
                 batch.append(stock[kind].pop())
             contexts = [contextvars.copy_context() for _ in batch]
-            for q in pool.map(lambda c, job: c.run(safely, job), contexts, batch):
+            for (key, _), q in zip(batch, pool.map(lambda c, job: c.run(safely, job[1]), contexts, batch)):
                 if q and q["title"] not in seen:
                     seen.add(q["title"])
-                    out.append({**q, "level": level})
+                    out.append({**q, "key": key, "level": level})
         for q in out:
             if q["type"] in ("rebus", "music") and q["kind"] in ("movie", "tv"):
                 q.update(safely(lambda q=q: poster(q["kind"], q["title"])) or {})
     if not out:
-        raise RuntimeError("Aucune question disponible pour le moment (Apple ou TMDB ne répond pas).")
+        raise RuntimeError("Il faut au moins six titres dans Plex, et Plex réglé dans les connexions." if mode == "plex"
+                           else "Aucune question disponible pour le moment (Apple ou TMDB ne répond pas).")
     random.shuffle(out)
     return out

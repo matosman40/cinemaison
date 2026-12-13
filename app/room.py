@@ -3,15 +3,19 @@
 Les parties vivent en mémoire. Un joueur ne connaît que le code de la partie et son jeton :
 il n'a accès à rien d'autre dans l'application, et la bonne réponse ne lui est envoyée qu'à la fin.
 """
+import random
 import secrets
 import threading
 import time
 
 import quiz
+import quiz_match
 
 MAX_PLAYERS = 12
 IDLE = 2 * 3600                                          # une partie abandonnée s'efface
-LIMITS = {"easy": 30, "normal": 20, "hard": 10}          # chrono, en secondes (+10 pour une vidéo)
+LIMITS = {"easy": 30, "normal": 20, "hard": 10}          # chrono, en secondes (+10 pour une vidéo ou un casse-tête)
+BUZZ = 10                                                # secondes pour répondre après avoir buzzé
+TEAMS = ("Rouges", "Bleus")
 GONE = "Cette partie est terminée."
 lock = threading.Lock()
 rooms = {}
@@ -25,9 +29,14 @@ def _room(code):
     return room
 
 
+def _question(room):
+    return room["questions"][room["n"]]
+
+
 def _limit(room):
-    q = room["questions"][room["n"]]
-    return LIMITS[q["level"]] + (10 if q["type"] == "video" else 0) if room["timer"] else None
+    q = _question(room)
+    slow = q["type"] in ("video", "puzzle", "order", "intrus")
+    return LIMITS[q["level"]] + (10 if slow or q.get("free") else 0) if room["timer"] else None
 
 
 def _move(room, phase):
@@ -35,25 +44,82 @@ def _move(room, phase):
     room["version"] += 1
 
 
+def _hidden(q, player, half=False):
+    """Les mauvaises réponses qu'un joueur ne voit pas : l'aide « enfant », puis le joker."""
+    if q.get("ask"):
+        return player["hidden"]
+    wrong = [i for i in range(len(q["choices"])) if i != q["answer"] and i not in player["hidden"]]
+    visible = len(q["choices"]) - len(player["hidden"])
+    count = len(wrong) - len(wrong) // 2 if half else visible - min(3, visible - 1)
+    return player["hidden"] + random.sample(wrong, max(0, min(count, len(wrong))))
+
+
+def _writes(q, player):
+    """Ce joueur écrit-il sa réponse ? Un enfant garde des propositions, même sans propositions."""
+    return bool(q.get("free")) and not player["junior"]
+
+
+def _correct(q, player, value):
+    if isinstance(value, str):
+        return quiz_match.matches(value, q["accept"])
+    if q.get("ask") == "year" and player["junior"]:
+        q = {**q, "tolerance": q["tolerance"] + 2}
+    return quiz.right(q, value)
+
+
+def _award(room, player, base):
+    q = _question(room)
+    player["win"] = True
+    player["streak"] += 1
+    factor = 3 if player["streak"] >= 5 else 2 if player["streak"] >= 3 else 1      # les séries multiplient les points
+    player["gained"] += base * factor * (2 if q.get("double") else 1)
+
+
+def _points(delay):
+    """100 points par bonne réponse, et jusqu'à 100 de plus pour la rapidité."""
+    return 100 + max(0, round(100 * (1 - delay / 30)))
+
+
 def _reveal(room):
-    answer = room["questions"][room["n"]]["answer"]
+    q = _question(room)
+    if not room["buzzer"]:
+        for p in room["players"].values():
+            p["before"] = p["streak"]
+            if p["pick"] and _correct(q, p, p["pick"][0]):
+                _award(room, p, _points(p["pick"][1]))
+            else:
+                p["streak"] = 0
     for p in room["players"].values():
-        picked, after = p["pick"] if p["pick"] else (None, 0)
-        p["win"] = picked == answer
-        # 100 points par bonne réponse, et jusqu'à 100 de plus pour la rapidité
-        p["streak"] = p["streak"] + 1 if p["win"] else 0
-        factor = 3 if p["streak"] >= 5 else 2 if p["streak"] >= 3 else 1       # les séries multiplient les points
-        p["gained"] = (100 + max(0, round(100 * (1 - after / 30)))) * factor if p["win"] else 0
         p["score"] += p["gained"]
+    # vol : un joueur qui a trouvé prend 100 points au mieux classé des autres
+    for p in [p for p in room["players"].values() if p["steal"] and p["win"]]:
+        others = [o for o in room["players"].values() if o is not p and (not room["teams"] or o["team"] != p["team"])]
+        if others:
+            target = max(others, key=lambda o: o["score"])
+            taken = min(100, target["score"])
+            target["score"] -= taken
+            p["score"] += taken
+            p["gained"] += taken
+    room["buzz"] = None
     _move(room, "reveal")
 
 
 def _ask(room, n):
-    room["n"] = n
-    room["started"] = time.time()
+    room.update(n=n, started=time.time(), buzz=None, buzzed=0)
+    q = _question(room)
     for p in room["players"].values():
-        p.update(pick=None, win=False, gained=0)
+        p.update(pick=None, win=False, gained=0, steal=False, locked=False, hidden=[], hinted=False)
+        if p["junior"] and not q.get("ask"):
+            p["hidden"] = _hidden(q, p)
     _move(room, "question")
+
+
+def _miss(room, player):
+    """Buzzer : une mauvaise réponse ou un silence coûte 50 points et passe la main."""
+    player.update(locked=True, streak=0)
+    player["score"] = max(0, player["score"] - 50)
+    room["buzz"] = None
+    room["version"] += 1
 
 
 def _tick(room):
@@ -61,34 +127,67 @@ def _tick(room):
     if room["phase"] != "question":
         return
     limit = _limit(room)
+    now = time.time()
+    if room["buzzer"]:
+        if room["buzz"] and now - room["buzzed"] >= BUZZ:
+            _miss(room, room["players"][room["buzz"]])
+        done = room["players"] and all(p["locked"] for p in room["players"].values())
+        if done or not room["buzz"] and limit and now - room["started"] >= limit:
+            _reveal(room)
+        return
     everyone = room["players"] and all(p["pick"] for p in room["players"].values())
-    if everyone or limit and time.time() - room["started"] >= limit:
+    if everyone or limit and now - room["started"] >= limit:
         _reveal(room)
 
 
 def _left(room):
-    limit = _limit(room) if room["phase"] == "question" else None
+    if room["phase"] != "question":
+        return None
+    if room["buzz"]:
+        return max(0, round(BUZZ - (time.time() - room["buzzed"])))
+    limit = _limit(room)
     return max(0, round(limit - (time.time() - room["started"]))) if limit else None
 
 
 def _ranking(room):
     rows = sorted(room["players"].values(), key=lambda p: -p["score"])
-    return [{"name": p["name"], "score": p["score"], "gained": p["gained"], "win": p["win"],
-             "answered": bool(p["pick"]), "rank": 1 + sum(o["score"] > p["score"] for o in rows)} for p in rows]
+    shown = room["phase"] == "reveal"                    # les réponses écrites ne se voient qu'à la correction
+    return [{"name": p["name"], "score": p["score"], "gained": p["gained"], "win": p["win"], "team": p["team"],
+             "junior": p["junior"], "locked": p["locked"], "answered": bool(p["pick"]),
+             "typed": p["pick"][0] if shown and p["pick"] and isinstance(p["pick"][0], str) else "",
+             "rank": 1 + sum(o["score"] > p["score"] for o in rows)} for p in rows]
+
+
+def _teams(room):
+    """Le score d'une équipe est la moyenne de ses joueurs : elles n'ont pas besoin d'être égales."""
+    if not room["teams"]:
+        return None
+    out = []
+    for i, name in enumerate(TEAMS):
+        scores = [p["score"] for p in room["players"].values() if p["team"] == i]
+        out.append({"team": i, "name": name, "score": round(sum(scores) / len(scores)) if scores else 0, "players": len(scores)})
+    return out
+
+
+def _holder(room):
+    return room["players"][room["buzz"]]["name"] if room["buzz"] else ""
 
 
 def _screen(code, room):
     """Ce que l'écran principal affiche."""
     _tick(room)
     out = {"code": code, "phase": room["phase"], "n": room["n"], "version": room["version"],
-           "total": len(room["questions"]), "players": _ranking(room), "left": _left(room), "limit": None}
+           "total": len(room["questions"]), "players": _ranking(room), "teams": _teams(room), "left": _left(room),
+           "limit": None, "buzzer": room["buzzer"], "buzz": _holder(room)}
     if room["phase"] in ("question", "reveal"):
-        q = dict(room["questions"][room["n"]])
-        out["limit"] = _limit(room) if room["phase"] == "question" else None
+        q = dict(_question(room))
+        out["limit"] = (BUZZ if room["buzz"] else _limit(room)) if room["phase"] == "question" else None
         if room["phase"] == "question":
-            for secret in ("answer", "title", "poster", "detail", "kind", "id"):
+            for secret in ("answer", "title", "poster", "detail", "kind", "id", "key", "accept", "hint", "original"):
                 q.pop(secret, None)
-        else:
+            if q.get("free"):
+                q.pop("choices", None)                   # l'écran ne souffle pas la réponse
+        elif not q.get("ask") and not q.get("free"):
             picks = [p["pick"][0] for p in room["players"].values() if p["pick"]]
             out["counts"] = [picks.count(i) for i in range(len(q["choices"]))]
         out["question"] = q
@@ -97,7 +196,8 @@ def _screen(code, room):
 
 def create(body):
     questions = quiz.build(str(body.get("mode", "mix")), body.get("each", 10), bool(body.get("family")),
-                           str(body.get("level", "progressive")))["questions"]
+                           str(body.get("level", "progressive")), final=bool(body.get("final")),
+                           free=bool(body.get("free")))["questions"]
     with lock:
         now = time.time()
         for code in [c for c, r in rooms.items() if now - r["touched"] > IDLE]:
@@ -107,8 +207,9 @@ def create(body):
         code = str(secrets.randbelow(9000) + 1000)
         while code in rooms:
             code = str(secrets.randbelow(9000) + 1000)
-        room = rooms[code] = {"questions": questions, "timer": bool(body.get("timer")), "phase": "lobby",
-                              "n": 0, "version": 0, "players": {}, "touched": now, "started": now}
+        room = rooms[code] = {"questions": questions, "timer": bool(body.get("timer")), "teams": bool(body.get("teams")),
+                              "buzzer": bool(body.get("buzzer")), "phase": "lobby", "n": 0, "version": 0, "players": {},
+                              "touched": now, "started": now, "buzz": None, "buzzed": 0}
         return _screen(code, room)
 
 
@@ -146,26 +247,49 @@ def close(code):
     return {"ok": True}
 
 
+def _guess(code):
+    """La partie visée par un nouvel arrivant, avec un frein aux essais de codes au hasard."""
+    now = time.time()
+    _misses[:] = [t for t in _misses if now - t < 60]
+    if len(_misses) >= 20:
+        raise RuntimeError("Trop de codes faux. Réessaie dans une minute.")
+    try:
+        return _room(code)
+    except RuntimeError:
+        _misses.append(now)
+        raise RuntimeError("Aucune partie avec ce code.") from None
+
+
+def _smaller(room):
+    """L'équipe qui a le moins de joueurs."""
+    counts = [sum(p["team"] == i for p in room["players"].values()) for i in range(2)]
+    return counts.index(min(counts))
+
+
+def peek(code):
+    """Avant de s'inscrire : la partie se joue-t-elle par équipes ?"""
+    with lock:
+        room = _guess(code)
+        return {"teams": list(TEAMS) if room["teams"] else None, "suggest": _smaller(room)}
+
+
 def join(body):
     name = " ".join(str(body.get("name", "")).split())[:16]
     if not name:
         raise RuntimeError("Écris ton prénom.")
     with lock:
-        now = time.time()
-        _misses[:] = [t for t in _misses if now - t < 60]
-        if len(_misses) >= 20:
-            raise RuntimeError("Trop de codes faux. Réessaie dans une minute.")
-        try:
-            room = _room(body.get("code"))
-        except RuntimeError:
-            _misses.append(now)
-            raise RuntimeError("Aucune partie avec ce code.") from None
+        room = _guess(body.get("code"))
         if any(p["name"].casefold() == name.casefold() for p in room["players"].values()):
             raise RuntimeError("Ce prénom est déjà pris.")
         if len(room["players"]) >= MAX_PLAYERS:
             raise RuntimeError("La partie est complète.")
         token = secrets.token_urlsafe(12)
-        room["players"][token] = {"name": name, "score": 0, "streak": 0, "pick": None, "win": False, "gained": 0}
+        team = body.get("team") if body.get("team") in (0, 1) else _smaller(room)
+        room["players"][token] = {"name": name, "score": 0, "streak": 0, "pick": None, "win": False, "gained": 0,
+                                  "junior": bool(body.get("junior")), "team": team if room["teams"] else None,
+                                  "half": 1, "thief": 1, "steal": False, "locked": False, "hidden": [], "hinted": False,
+                                  "before": 0}
+        room["version"] += 1
         return {"token": token}
 
 
@@ -184,26 +308,101 @@ def view(code, token):
         _tick(room)
         ranking = _ranking(room)
         out = {"phase": room["phase"], "n": room["n"], "total": len(room["questions"]), "left": _left(room),
-               "name": me["name"], "score": me["score"], "streak": me["streak"], "players": len(ranking),
+               "version": room["version"], "name": me["name"], "score": me["score"], "streak": me["streak"],
+               "players": len(ranking), "team": me["team"], "teams": _teams(room), "buzzer": room["buzzer"],
                "rank": next(r["rank"] for r in ranking if r["name"] == me["name"])}
         if room["phase"] in ("question", "reveal"):
-            q = room["questions"][room["n"]]
-            out["question"] = {k: q[k] for k in ("type", "prompt", "choices", "emoji", "text", "level") if k in q}
-            out["picked"] = me["pick"][0] if me["pick"] else None
+            q = _question(room)
+            out["question"] = {k: q[k] for k in ("type", "ask", "prompt", "choices", "emoji", "text", "level", "double",
+                                                 "min", "max") if k in q}
+            if _writes(q, me):
+                out["question"].pop("choices", None)
+                out["question"]["free"] = True
+                if me["hinted"]:
+                    out["question"]["hint"] = q["hint"]
+            picked = me["pick"][0] if me["pick"] else None
+            out.update(picked=picked, hidden=me["hidden"], half=me["half"], thief=me["thief"], stealing=me["steal"],
+                       locked=me["locked"], buzz=_holder(room), mine=room["buzz"] == str(token))
             if room["phase"] == "reveal":
                 out.update(answer=q["answer"], title=q["title"], win=me["win"], gained=me["gained"])
+                if _writes(q, me):
+                    out.pop("answer")
         if room["phase"] in ("reveal", "end"):
-            out["ranking"] = [{k: r[k] for k in ("name", "score", "rank")} for r in ranking]
+            out["ranking"] = [{k: r[k] for k in ("name", "score", "rank", "team")} for r in ranking]
         return out
+
+
+def _active(body):
+    """Le joueur et sa partie, si une question est bien en cours."""
+    room, me = _player(body.get("code"), body.get("token"))
+    _tick(room)
+    return room, me, room["phase"] == "question" and body.get("n") == room["n"]
+
+
+def buzz(body):
+    with lock:
+        room, me, open_ = _active(body)
+        if open_ and room["buzzer"] and not room["buzz"] and not me["locked"]:
+            room.update(buzz=str(body.get("token")), buzzed=time.time())
+            room["version"] += 1
+    return {"ok": True}
+
+
+def joker(body):
+    with lock:
+        room, me, open_ = _active(body)
+        if open_ and not me["pick"]:
+            q = _question(room)
+            if body.get("joker") == "half" and me["half"] and not q.get("ask"):
+                if _writes(q, me):
+                    me.update(half=0, hinted=True)       # sans propositions, le joker donne un indice
+                else:
+                    me.update(half=0, hidden=_hidden(q, me, half=True))
+            elif body.get("joker") == "steal" and me["thief"]:
+                me.update(thief=0, steal=True)
+    return {"ok": True}
+
+
+def _valid(q, player, value):
+    if _writes(q, player):
+        return isinstance(value, str) and 0 < len(value.strip()) <= 80
+    if q.get("ask") == "year":
+        return isinstance(value, int) and q["min"] <= value <= q["max"]
+    if q.get("ask") == "order":
+        return isinstance(value, list) and sorted(map(str, value)) == [str(i) for i in range(len(q["choices"]))]
+    return isinstance(value, int) and value in range(len(q["choices"]))
 
 
 def answer(body):
     with lock:
-        room, me = _player(body.get("code"), body.get("token"))
-        _tick(room)
+        room, me, open_ = _active(body)
         choice = body.get("choice")
-        if (room["phase"] == "question" and body.get("n") == room["n"] and not me["pick"]
-                and choice in range(len(room["questions"][room["n"]]["choices"]))):
-            me["pick"] = (int(choice), time.time() - room["started"])
-            _tick(room)
+        if not open_ or me["pick"] or not _valid(_question(room), me, choice):
+            return {"ok": True}
+        if room["buzzer"]:
+            if room["buzz"] != str(body.get("token")):
+                return {"ok": True}
+            me["pick"] = (choice, time.time() - room["started"])
+            if _correct(_question(room), me, choice):
+                _award(room, me, 200)
+                _reveal(room)
+            else:
+                _miss(room, me)
+        else:
+            me["pick"] = (choice, time.time() - room["started"])
+        _tick(room)
     return {"ok": True}
+
+
+def accept(body):
+    """Le maître du jeu compte juste une réponse écrite que la correction a refusée."""
+    with lock:
+        room = _room(body.get("code"))
+        if room["phase"] == "reveal" and body.get("n") == room["n"] and not room["buzzer"]:
+            for p in room["players"].values():
+                if p["name"] == body.get("name") and not p["win"] and p["pick"] and isinstance(p["pick"][0], str):
+                    p["streak"] = p["before"]
+                    _award(room, p, _points(p["pick"][1]))
+                    p["score"] += p["gained"]
+                    room["version"] += 1
+        return _screen(str(body.get("code")), room)

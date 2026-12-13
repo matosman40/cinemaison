@@ -733,6 +733,14 @@ def main():
         core.request = old_request
         core.save_config({"youtube_key": old_key})
     import quiz
+    import quiz_match
+    for typed, title in (("roi loin", "Le Roi lion"), ("harry potter", "Harry Potter à l'école des sorciers"), ("amelie poulin",
+                         "Le Fabuleux Destin d'Amélie Poulain"), ("game of thrones", "Le Trône de fer"), ("spiderman", "Spider-Man"),
+                         ("3 freres", "Les Trois Frères"), ("la grenade", "La Grenade (Clara Luciani)"), ("shrek", "Shrek 2")):
+        assert quiz_match.matches(typed, [title]), (typed, title)
+    for typed, title in (("le roi", "Le Roi lion"), ("taxi 3", "Taxi 2"), ("la planete", "La Planète des singes"), ("", "Cars"),
+                         ("harry", "Harry Potter à l'école des sorciers"), ("avatar", "Aladdin"), ("star", "Star Wars")):
+        assert not quiz_match.matches(typed, [title]), (typed, title)
     for rows in (quiz.FILMS, quiz.SERIES, quiz.SHOWS):
         assert len({r[0] for r in rows}) == len(rows) == len({r[1] for r in rows})
     old_tmdb_key = core.config()["tmdb_key"]
@@ -751,15 +759,17 @@ def main():
         if "discover" in path:
             kind, page = path.rsplit("/", 1)[1], params["page"]
             return {"results": [{"id": page * 10 + i, "title": f"Œuvre {kind} {page}-{i}", "overview": "Une longue histoire. " * 8,
-                                 "backdrop_path": "/b.jpg", "poster_path": "/p.jpg"} for i in range(8)]}
+                                 "backdrop_path": "/b.jpg", "poster_path": "/p.jpg",
+                                 "release_date": f"{1980 + i + page % 20}-05-01", "original_title": f"Original {kind} {page}-{i}"} for i in range(8)]}
         if path.endswith("/images"):
-            return {"backdrops": [{"file_path": "/s.jpg"}]}
+            return {"backdrops": [{"file_path": "/s.jpg"}], "posters": [{"file_path": "/nu.jpg"}]}
         if path.endswith("/videos"):
             return {"results": [{"site": "YouTube", "type": "Trailer", "key": "abc", "iso_639_1": "fr"},
                                 {"site": "YouTube", "type": "Clip", "key": "def", "iso_639_1": "en"},
                                 {"site": "Vimeo", "type": "Clip", "key": "non"}]}
         if path.endswith("/credits"):
-            return {"cast": [{"name": n} for n in ("A", "B", "C")]}
+            who = path.split("/")[2]
+            return {"cast": [{"name": f"{n} {who}"} for n in ("A", "B", "C")]}
         return {"results": []}
     real_tmdb, real_apple, old_tmdb_key = core.tmdb, music.apple, core.config()["tmdb_key"]
     core.tmdb = fake_tmdb
@@ -778,17 +788,45 @@ def main():
     music.apple = fake_apple
     quiz_extra._steam.update({g[1]: {"screenshots": [{"path_full": "https://cdn.example/s.jpg"}], "metacritic": {"score": 90}}
                               for g in quiz_extra.GAMES if g[1]})
+    import quiz_more
+    real_plex = quiz_more.plex_items
+    quiz_more.plex_items = lambda: [{"ratingKey": str(i), "title": f"Film maison {i}", "year": 2000 + i, "art": f"/library/metadata/{i}/art",
+                                     "thumb": f"/library/metadata/{i}/thumb", "summary": "Une aventure étonnante qui dure longtemps. " * 3,
+                                     "Genre": [{"tag": "Animation"}]} for i in range(20)]
     core.save_config({"tmdb_key": "clef-de-test"})
+    types = {"tv": {"rebus"}, "songs": {"music"}, "brain": {"puzzle"}, "plex": {"image", "story"}}
+    titled = lambda x: not x.get("ask") and x["type"] != "intrus"
     try:
         for mode in quiz.MODES:
             got = quiz.build(mode, 6)["questions"]
-            assert len(got) == 6 and (mode in ("mix", "games") or {x["type"] for x in got} == {{"tv": "rebus", "songs": "music"}.get(mode, mode)}), (mode, got)
+            assert len(got) == 6 and (mode in ("mix", "games") or {x["type"] for x in got} <= types.get(mode, {mode})), (mode, got)
             assert mode != "games" or {x["kind"] for x in got} == {"game"}, got
-            assert all(x["choices"][x["answer"]] == x["title"] and len(set(x["choices"])) == 4 for x in got), got
+            assert all(x["choices"][x["answer"]] == x["title"] and len(set(x["choices"])) == 4 for x in got if not x.get("ask")), got
         for level, size in (("easy", 3), ("normal", 4), ("hard", 6)):
             for mode in quiz.MODES:
                 got = quiz.build(mode, 6, level=level)["questions"]
-                assert len(got) == 6 and all(len(set(x["choices"])) == size == len(x["choices"]) for x in got), (level, mode, got)
+                assert len(got) == 6 and all(len(set(x["choices"])) == size == len(x["choices"]) for x in got if titled(x)), (level, mode, got)
+        q = quiz.build("year", 3, level="normal")["questions"][0]
+        assert q["min"] <= q["answer"] <= q["max"] and quiz.right(q, q["answer"] + 1) and not quiz.right(q, q["answer"] + 2), q
+        q = quiz.build("order", 3)["questions"][0]
+        years = [int(q["title"].split(" puis ")[i].rsplit("(", 1)[1][:4]) for i in range(3)]
+        assert years == sorted(years) and quiz.right(q, q["answer"]) and not quiz.right(q, q["answer"][::-1]), q
+        # les questions déjà vues passent après les autres, les signalées ne reviennent jamais
+        core._save("quiz_seen.json", {})
+        pool = len([r for r in quiz.SHOWS])
+        first = {x["title"] for x in quiz.build("tv", 8)["questions"]}
+        second = {x["title"] for x in quiz.build("tv", pool - 8)["questions"]}
+        assert not first & second, first & second
+        key = quiz.build("tv", 3)["questions"][0]["key"]
+        quiz.report(key)
+        assert key not in {x["key"] for x in quiz.build("tv", 60)["questions"]}
+        core._save("quiz_hidden.json", [])
+        got = quiz.build("mix", 12, final=True, players=2)["questions"]
+        assert [bool(x.get("double")) for x in got] == [False] * 8 + [True] * 4, got
+        got = quiz.build("mix", 30, free=True)["questions"]
+        for x in got:
+            assert bool(x.get("free")) == titled(x), x
+            assert not x.get("free") or quiz_match.matches(x["title"].lower(), x["accept"]) and x["hint"], x
         got = quiz.build("rebus", 10, level="progressive", players=2)["questions"]
         assert [x["level"] for x in got] == ["easy"] * 4 + ["normal"] * 4 + ["hard"] * 2, got
         assert len({x["title"] for x in got}) == 10 and len(got[-1]["choices"]) == 6
@@ -806,7 +844,7 @@ def main():
         clips = quiz.build("video", 3)["questions"][0]["videos"]
         assert [(v["key"], v["start"]) for v in clips] == [("def", 3), ("abc", 20)], clips
     finally:
-        core.tmdb, music.apple = real_tmdb, real_apple
+        core.tmdb, music.apple, quiz_more.plex_items = real_tmdb, real_apple, real_plex
         core.save_config({"tmdb_key": old_tmdb_key})
     # quiz à plusieurs : la réponse reste cachée tant qu'elle n'est pas révélée
     import room
@@ -836,6 +874,46 @@ def main():
         if phase == "question":
             room.advance({"code": code, "phase": "question", "n": n + 1})
     assert phase == "end" and room.view(code, leo["token"])["rank"] == 2
+    room.close(code)
+    # sans propositions : l'adulte écrit, l'enfant choisit ; une réponse refusée peut être repêchée
+    code = room.create({"mode": "tv", "each": 3, "level": "normal", "free": True, "teams": True})["code"]
+    assert room.peek(code)["teams"]
+    papa, lou = room.join({"code": code, "name": "Papa"}), room.join({"code": code, "name": "Lou", "junior": True})
+    room.advance({"code": code, "phase": "lobby", "n": 0})
+    q = room.rooms[code]["questions"][0]
+    mine, hers = room.view(code, papa["token"])["question"], room.view(code, lou["token"])["question"]
+    assert mine["free"] and "choices" not in mine and len(hers["choices"]) == 4 and "choices" not in room.screen(code)["question"]
+    assert len(room.view(code, lou["token"])["hidden"]) == 1
+    room.joker({**papa, "code": code, "n": 0, "joker": "half"})
+    assert room.view(code, papa["token"])["question"]["hint"] == q["hint"]
+    room.answer({**papa, "code": code, "n": 0, "choice": 1})                                    # un numéro n'est pas un titre
+    room.answer({**papa, "code": code, "n": 0, "choice": "n'importe quoi"})
+    room.answer({**lou, "code": code, "n": 0, "choice": q["answer"]})
+    done = room.screen(code)
+    rows = {p["name"]: p for p in done["players"]}
+    assert done["phase"] == "reveal" and rows["Papa"]["typed"] == "n'importe quoi" and not rows["Papa"]["win"] and rows["Lou"]["win"]
+    rows = {p["name"]: p for p in room.accept({"code": code, "n": 0, "name": "Papa"})["players"]}
+    again = {p["name"]: p for p in room.accept({"code": code, "n": 0, "name": "Papa"})["players"]}
+    assert rows["Papa"]["win"] and rows["Papa"]["score"] >= 100 and again["Papa"]["score"] == rows["Papa"]["score"], (rows, again)
+    assert [t["players"] for t in done["teams"]] == [1, 1]
+    room.close(code)
+    # buzzer et vol de points
+    code = room.create({"mode": "tv", "each": 3, "level": "normal", "buzzer": True})["code"]
+    a, b = room.join({"code": code, "name": "A"}), room.join({"code": code, "name": "B"})
+    room.advance({"code": code, "phase": "lobby", "n": 0})
+    good = room.rooms[code]["questions"][0]["answer"]
+    room.answer({**a, "code": code, "n": 0, "choice": good})                                    # sans avoir buzzé
+    assert room.screen(code)["phase"] == "question"
+    room.buzz({**a, "code": code, "n": 0})
+    room.buzz({**b, "code": code, "n": 0})
+    assert room.view(code, a["token"])["mine"] and room.screen(code)["buzz"] == "A"
+    room.answer({**a, "code": code, "n": 0, "choice": (good + 1) % 4})
+    assert room.screen(code)["phase"] == "question" and room.view(code, a["token"])["locked"]
+    room.joker({**b, "code": code, "n": 0, "joker": "steal"})
+    room.buzz({**b, "code": code, "n": 0})
+    room.answer({**b, "code": code, "n": 0, "choice": good})
+    done = room.screen(code)
+    assert done["phase"] == "reveal" and done["players"][0]["name"] == "B" and done["players"][0]["score"] == 200, done
     room.close(code)
     saved = household.backup()
     assert "auth.json" not in saved["files"] and "config.json" in saved["files"]
@@ -1020,7 +1098,8 @@ def main():
         routes = sorted(set(re.findall(r'"(/api/[\w/.-]+)"', f.read())))
     assert len(routes) > 60, routes
     public = {"/api/session", "/api/login", "/api/logout", "/api/setup",
-              "/api/play/join", "/api/play/state", "/api/play/answer"}  # joueurs du quiz : code et jeton
+              "/api/play/join", "/api/play/state", "/api/play/answer",
+              "/api/play/peek", "/api/play/buzz", "/api/play/joker"}  # joueurs du quiz : code et jeton
     for path in routes:
         if path in public:
             continue

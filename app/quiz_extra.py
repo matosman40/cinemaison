@@ -26,7 +26,15 @@ SONGS = [("Alors on danse", "Stromae", 1), ("Papaoutai", "Stromae", 1), ("Formid
          ("Eye of the Tiger", "Survivor", 1), ("Like a Prayer", "Madonna", 1), ("Shake It Off", "Taylor Swift", 1),
          ("Viva la Vida", "Coldplay", 1), ("Get Lucky", "Daft Punk", 1), ("One More Time", "Daft Punk", 1),
          ("Gangnam Style", "PSY", 1), ("Waka Waka", "Shakira", 1), ("Africa", "Toto", 1), ("Take on Me", "a-ha", 1),
-         ("Poker Face", "Lady Gaga", 1), ("Despacito", "Luis Fonsi", 1), ("Believer", "Imagine Dragons", 1)]
+         ("Poker Face", "Lady Gaga", 1), ("Despacito", "Luis Fonsi", 1), ("Believer", "Imagine Dragons", 1),
+         ("La Grenade", "Clara Luciani", 1), ("Ramenez la coupe à la maison", "Vegedream", 1),
+         ("Sur ma route", "Black M", 1), ("Andalouse", "Kendji Girac", 1), ("Magic in the Air", "Magic System", 1),
+         ("Sapés comme jamais", "Gims", 1), ("Bella", "Gims", 1),
+         ("L'Été indien", "Joe Dassin", 1), ("Le Sud", "Nino Ferrer", 1), ("Cette année-là", "Claude François", 1),
+         ("Résiste", "France Gall", 1), ("Libertine", "Mylène Farmer", 0), ("J'ai demandé à la lune", "Indochine", 1),
+         ("Sweet Dreams", "Eurythmics", 1), ("Wannabe", "Spice Girls", 1), ("Hotel California", "Eagles", 1),
+         ("I Will Survive", "Gloria Gaynor", 1), ("Y.M.C.A.", "Village People", 1), ("Freed from Desire", "Gala", 1),
+         ("Counting Stars", "OneRepublic", 1), ("Flowers", "Miley Cyrus", 1), ("As It Was", "Harry Styles", 1)]
 
 # (titre, numéro Steam ou None, rébus, compositeur ou None, recherche Apple, famille)
 GAMES = [("Minecraft", None, "⛏️🟩🧟", "c418", "minecraft volume alpha c418", 1),
@@ -105,6 +113,6 @@ def jobs(family, choices):
     """Les questions possibles, prêtes à être préparées."""
     songs = [s for s in SONGS if s[-1] or not family]
     games = [g for g in GAMES if g[-1] or not family]
-    return {"songs": [lambda e=e: song_question(e, choices) for e in songs],
-            "games": [lambda e=e, w=w: game_question(e, w, choices) for e in games for w, ok in
+    return {"songs": [(f"song:{e[0]}", lambda e=e: song_question(e, choices)) for e in songs],
+            "games": [(f"game:{w}:{e[0]}", lambda e=e, w=w: game_question(e, w, choices)) for e in games for w, ok in
                       (("rebus", e[2]), ("image", e[1]), ("music", e[3])) if ok]}

@@ -31,7 +31,10 @@ téléchargés chaque semaine, pour un usage personnel uniquement. Information c
 - **Connexions et clés** : tous les services au même endroit, avec un test par service, « Tout tester » et « Synchroniser maintenant ».
 - **Apparence** : clair, sombre ou comme le téléphone.
 - **Notes Metacritic** dans les listes et les fiches (clé OMDb).
-- **Quiz en famille (extraits vidéo, difficulté progressive ou fixe, à plusieurs avec chacun son téléphone via QR code, combos, joker, mode survie et grades)** : rébus, blind test, image mystère, acteurs, résumés et émissions TV, sur les titres les plus connus, de 1 à 6 joueurs.
+- **Quiz en famille** : extraits vidéo, image floue, affiche qui se découvre, acteurs, intrus, résumés, année, chronologie, musiques, chansons, jeux vidéo, charades et titres déguisés, rébus, émissions TV et questions tirées de votre Plex.
+  - Avec propositions, ou en écrivant le titre (accents, petites fautes et articles oubliés acceptés).
+  - De 1 à 6 joueurs sur le même écran, ou jusqu'à 12 avec leurs téléphones (QR code) : équipes, buzzer, niveau enfant, jokers et manche finale.
+  - Les questions déjà vues passent après les autres, et une question ratée peut être signalée pour ne plus revenir.
 - **Actus liées** : filtre films ou séries, lien vers la fiche citée, et articles du titre dans chaque fiche.
 - **Sauvegarde automatique** chaque semaine dans `/data/sauvegardes` (quatre gardées) et contrôle de santé du conteneur.
 - **Recherche par thème** (Découvrir, Chercher) : dinosaures, voyage dans le temps, absurde, zombies… ou tout autre mot, pour les films et les séries ; le thème peut devenir une catégorie.
