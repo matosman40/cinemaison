@@ -2485,7 +2485,7 @@ const GAMES = [["mix", "🎲", "Mélange", "Un peu de tout"], ["video", "🎬", 
 const LEVELS = {easy: {clip: 25, blur: 5, chrono: 30}, normal: {clip: 19, blur: 9, chrono: 20}, hard: {clip: 8, blur: 16, chrono: 10}};
 const EMBED = "https://www.youtube-nocookie.com";
 let quiz = {mode: "mix", players: 1, each: 10, family: false, timer: false, level: "progressive",
-  multi: false, sound: !/iPhone|iPad|Android/.test(navigator.userAgent)}, quizTicket = 0, quizClock = 0, quizTube = null;
+  multi: false, survival: false, sound: !/iPhone|iPad|Android/.test(navigator.userAgent)}, quizTicket = 0, quizClock = 0, quizTube = null;
 function stopClip() { clearTimeout(quizTube?.timer); quizTube?.stage.replaceChildren(); quizTube = null; }
 function stopQuiz() { quizTicket++; clearInterval(quizClock); stopClip(); stopHost(); }
 $("#sheet").addEventListener("close", stopQuiz);
@@ -2518,9 +2518,9 @@ function choicePills(key, options, changed) {
   }));
   return row;
 }
-function quizSwitch(key, label) {
+function quizSwitch(key, label, changed) {
   const input = el("input", {type: "checkbox", checked: quiz[key]});
-  input.onchange = () => quiz[key] = input.checked;
+  input.onchange = () => { quiz[key] = input.checked; changed?.(); };
   return el("label", {className: "sw"}, label, input);
 }
 function gameCards() {
@@ -2536,8 +2536,26 @@ function gameCards() {
   }));
   return grid;
 }
+// grades : chaque partie ajoute ses points au compteur de l'appareil
+const RANKS = [[0, "Figurant"], [1500, "Second rôle"], [5000, "Tête d'affiche"], [12000, "Réalisateur"], [25000, "Producteur"], [50000, "Légende du cinéma"]];
+function xp(add = 0) {
+  try {
+    const total = (+localStorage.getItem("pn_xp") || 0) + add;
+    if (add) localStorage.setItem("pn_xp", total);
+    return total;
+  } catch (e) { return add; }
+}
+const rankOf = total => RANKS.reduce((found, r, i) => total >= r[0] ? i : found, 0);
+function rankCard() {
+  const total = xp(), i = rankOf(total), next = RANKS[i + 1];
+  return el("div", {className: "xp"},
+    el("b", {}, el("span", {textContent: "⭐ " + RANKS[i][1]}), el("span", {textContent: pl(total, "point")})),
+    el("progress", {max: next ? next[0] - RANKS[i][0] : 1, value: next ? total - RANKS[i][0] : 1}),
+    el("small", {className: "mut", textContent: next ? `Encore ${next[0] - total} points pour devenir « ${next[1]} »` : "Grade maximum atteint."}));
+}
 function bestScore(value) {
-  const key = `pn_quiz_${quiz.mode}_${quiz.level}_${quiz.each}${quiz.family ? "f" : ""}${quiz.timer ? "t" : ""}`;
+  const key = quiz.survival ? "pn_quiz_survie" + (quiz.family ? "f" : "") :
+    `pn_points_${quiz.mode}_${quiz.level}_${quiz.each}${quiz.family ? "f" : ""}${quiz.timer ? "t" : ""}`;
   try {
     const old = +localStorage.getItem(key) || 0;
     if (value !== undefined && value > old) localStorage.setItem(key, value);
@@ -2549,19 +2567,28 @@ function quizSetup() {
   stopMusic();
   const solo = el("div", {}, el("h4", {textContent: "Joueurs, chacun son tour"}), choicePills("players", [1, 2, 3, 4, 5, 6].map(n => [n, String(n)])));
   const each = el("h4"), go = button("", "wide pri", guard(() => quiz.multi ? hostStart() : quizStart()));
+  const survival = quizSwitch("survival", "Mode survie : 3 vies, un seul joueur", () => paint());
+  const effects = el("input", {type: "checkbox", checked: !FX.muted()});
+  effects.onchange = () => FX.setMuted(!effects.checked);
+  const fixed = el("div");
   const paint = () => {
+    const alive = quiz.survival && !quiz.multi;
+    survival.hidden = quiz.multi;
+    fixed.hidden = alive;
     solo.hidden = quiz.multi;
     each.textContent = quiz.multi ? "Nombre de questions" : "Questions par joueur";
-    go.textContent = quiz.multi ? "Créer la partie" : "Commencer";
+    go.textContent = quiz.multi ? "Créer la partie" : alive ? "Jouer en survie" : "Commencer";
   };
-  paint();
-  quizSheet(el("h2", {className: "showHead", textContent: "Quiz"}),
+  quizSheet(el("h2", {className: "showHead", textContent: "Quiz"}), rankCard(),
     el("h4", {textContent: "Comment répondre ?"}), choicePills("multi", [[false, "Sur cet écran"], [true, "Chacun son téléphone"]], paint),
     gameCards(),
-    el("h4", {textContent: "Difficulté"}), choicePills("level", [["progressive", "Progressif"], ["easy", "Facile"], ["normal", "Normal"], ["hard", "Difficile"]]),
-    solo, each, choicePills("each", [[5, "5"], [10, "10"], [20, "20"]]),
+    survival, fixed,
     quizSwitch("family", "Pour toute la famille"), quizSwitch("timer", "Chrono par question"),
+    el("label", {className: "sw"}, "Effets sonores", effects),
     el("div", {className: "quizFoot"}, go));
+  fixed.append(el("h4", {textContent: "Difficulté"}), choicePills("level", [["progressive", "Progressif"], ["easy", "Facile"], ["normal", "Normal"], ["hard", "Difficile"]]),
+    solo, each, choicePills("each", [[5, "5"], [10, "10"], [20, "20"]]));
+  paint();
 }
 /* à plusieurs : cet écran montre les questions, chaque joueur répond sur son téléphone */
 let host = null;
@@ -2572,6 +2599,7 @@ function stopHost() {
   host = null;
 }
 async function hostStart() {
+  FX.unlock();
   stopQuiz();
   const ticket = quizTicket;
   quizSheet(el("h2", {className: "showHead", textContent: "Quiz"}),
@@ -2630,14 +2658,21 @@ function hostLobby(d) {
   qr.addData(url);
   qr.make();
   const list = el("div", {className: "quizPlayers big"});
-  const go = button("Lancer la partie", "wide pri", hostNext(d));
+  const go = button("Lancer la partie", "wide pri", async () => {
+    go.disabled = true;
+    await FX.countdown();
+    hostNext(d)();
+  });
   quizSheet(el("h2", {className: "showHead", textContent: "Rejoignez la partie"}),
     el("div", {className: "hostJoin"},
       el("img", {className: "hostQr", src: qr.createDataURL(8, 16), alt: "QR code de la partie"}),
       el("div", {}, el("p", {textContent: "Scannez avec votre téléphone, sur le même Wi-Fi, ou ouvrez"}),
         el("p", {className: "hostUrl", textContent: `${location.host}/jouer`}), el("p", {className: "hostCode", textContent: d.code}))),
     list, el("div", {className: "quizFoot"}, go));
+  let joined = 0;
   host.update = now => {
+    if (now.players.length > joined) FX.play("tap");
+    joined = now.players.length;
     list.replaceChildren(...now.players.map(p => el("span", {textContent: p.name})));
     go.disabled = !now.players.length;
     go.textContent = now.players.length ? `Lancer la partie (${pl(now.players.length, "joueur")})` : "En attente des joueurs…";
@@ -2675,6 +2710,8 @@ function hostReveal(d) {
   const {media, answers, clock, result, foot} = host.screen, q = d.question;
   host.update = null;
   media.reveal();
+  FX.play(d.players.some(p => p.win) ? "good" : "bad");
+  if (d.players.some(p => p.win)) FX.confetti(50);
   clock.hidden = true;
   answers.forEach((b, i) => {
     b.classList.remove("shown");
@@ -2702,24 +2739,32 @@ function hostEnd(d) {
     el("p", {className: "quizScore", textContent: winners.length > 1 ? "Égalité : " + winners.join(", ") : `${winners[0]} gagne !`}),
     hostBoard(d.players),
     el("div", {className: "quizFoot two"}, button("Nouvelle partie", "wide pri", guard(hostStart)), button("Changer de jeu", "wide", quizSetup)));
+  FX.play("win");
+  FX.confetti(150);
 }
 async function quizStart() {
+  FX.unlock();
   stopQuiz();
   const ticket = quizTicket;
   quizSheet(el("h2", {className: "showHead", textContent: "Quiz"}),
     el("p", {className: "quizWait", textContent: "🍿"}), el("p", {className: "mut center", textContent: "Préparation des questions…"}));
   let d;
   try {
-    d = await api("/api/quiz?" + new URLSearchParams({mode: quiz.mode, count: quiz.each * quiz.players, family: quiz.family ? 1 : 0, level: quiz.level, players: quiz.players}));
+    d = await api("/api/quiz?" + new URLSearchParams(quiz.survival ? {mode: quiz.mode, count: 30, family: quiz.family ? 1 : 0, level: "progressive", players: 1}
+      : {mode: quiz.mode, count: quiz.each * quiz.players, family: quiz.family ? 1 : 0, level: quiz.level, players: quiz.players}));
   } catch (e) {
     if (ticket === quizTicket) quizSheet(el("h2", {className: "showHead", textContent: "Quiz"}), el("p", {textContent: e.message}), button("Retour", "wide", quizSetup));
     return;
   }
   if (ticket !== quizTicket || !$("#sheet").open) return;
   // chaque joueur a le même nombre de questions
-  const total = d.questions.length - d.questions.length % quiz.players || d.questions.length;
-  quizAsk({list: d.questions.slice(0, total), n: 0, scores: Array(quiz.players).fill(0),
-    streaks: Array(quiz.players).fill(0), found: []});
+  const players = quiz.survival ? 1 : quiz.players;
+  const total = d.questions.length - d.questions.length % players || d.questions.length;
+  const zero = () => Array(players).fill(0);
+  await FX.countdown();
+  if (ticket !== quizTicket || !$("#sheet").open) return;
+  quizAsk({list: d.questions.slice(0, total), n: 0, scores: zero(), hits: zero(), streaks: zero(), best: 0,
+    jokers: Array(players).fill(1), lives: quiz.survival ? 3 : null, found: []});
 }
 /* extrait vidéo : le cadre est recadré pour que le titre de la vidéo reste hors champ */
 function quizClip(q) {
@@ -2760,7 +2805,7 @@ function quizMedia(q) {
     q.image ? el("div", {className: "quizShot"}, picture(q.image, "quizImage")) : "",
     q.text ? el("p", {className: "quizText", textContent: q.text}) : "",
     q.people ? el("div", {className: "quizPeople"}, ...q.people.map(p => el("span", {className: "actor"},
-      el("span", {className: "face"}, picture(p.photo, "", p.name[0])), el("span", {textContent: p.name})))) : "",
+      picture(p.photo, "", "") || el("span", {className: "initial", textContent: p.name[0]}), el("b", {textContent: p.name})))) : "",
     q.audio ? el("div", {className: "quizDisc"}, button("Écouter l'extrait", "wide play", () => listen(), "play")) : "");
   const shot = node.querySelector(".quizImage");
   if (shot) shot.style.animationDuration = LEVELS[q.level].blur + "s";
@@ -2775,9 +2820,10 @@ function answerButton(text, i, onclick) {
   return b;
 }
 const answerGrid = answers => el("div", {className: answers.length > 4 ? "answers six" : "answers"}, ...answers);
+const multiplier = streak => streak >= 5 ? 3 : streak >= 3 ? 2 : 1;
 function quizAsk(game) {
-  const {list, n, scores, streaks, found} = game;
-  const q = list[n], who = n % scores.length, ticket = quizTicket;
+  const {list, n, scores, hits, streaks, jokers, found} = game;
+  const q = list[n], who = n % scores.length, ticket = quizTicket, began = Date.now();
   stopMusic();
   stopClip();
   const result = el("div"), clock = el("div", {className: "quizClock", hidden: true}, el("i"), el("span"));
@@ -2786,36 +2832,65 @@ function quizAsk(game) {
   const chips = el("div", {className: "quizPlayers"});
   const paint = () => chips.replaceChildren(...scores.map((s, i) => el("span", {className: i === who ? "now" : "",
     textContent: scores.length > 1 ? `J${i + 1} · ${s}` : pl(s, "point")})));
+  const hearts = () => game.lives == null ? "" : " " + "❤️".repeat(game.lives) + "🖤".repeat(3 - game.lives);
+  const count = el("span", {textContent: (game.lives == null ? `Question ${n + 1} sur ${list.length}` : `Survie, question ${n + 1}`) + hearts()});
+  const combo = el("p", {className: "quizCombo", textContent: streaks[who] > 1 ? `🔥 ${streaks[who]} d'affilée` +
+    (multiplier(streaks[who] + 1) > 1 ? `, prochaine réponse ×${multiplier(streaks[who] + 1)}` : "") : ""});
+  // le joker retire la moitié des mauvaises réponses, une fois par joueur
+  const joker = button("✨ Joker 50/50", "joker", () => {
+    jokers[who] = 0;
+    joker.hidden = true;
+    FX.play("joker");
+    const wrong = answers.filter((b, i) => i !== q.answer).sort(() => Math.random() - .5);
+    wrong.slice(0, Math.ceil(wrong.length / 2)).forEach(b => { b.classList.add("gone"); b.disabled = true; });
+  });
+  joker.hidden = !jokers[who];
   paint();
   function answer(picked) {
     clearInterval(quizClock);
-    stopMusic();
-    stopClip();
     const win = picked === q.answer;
-    scores[who] += win ? 1 : 0;
     streaks[who] = win ? streaks[who] + 1 : 0;
+    game.best = Math.max(game.best, streaks[who]);
+    // 100 points, jusqu'à 100 de plus pour la rapidité, le tout doublé ou triplé par les séries
+    const gained = win ? (100 + Math.max(0, Math.round(100 * (1 - (Date.now() - began) / 20000)))) * multiplier(streaks[who]) : 0;
+    scores[who] += gained;
+    hits[who] += win ? 1 : 0;
+    if (!win && game.lives != null) game.lives--;
     found.push({q, who, win});
     paint();
+    joker.hidden = true;
+    combo.textContent = "";
+    count.textContent = (game.lives == null ? `Question ${n + 1} sur ${list.length}` : `Survie, question ${n + 1}`) + hearts();
     answers.forEach((b, i) => {
       b.disabled = true;
       if (i === q.answer) b.classList.add("right"); else if (i === picked) b.classList.add("wrong");
     });
     clock.hidden = true;
     media.reveal();
-    const last = n + 1 >= list.length;
+    if (win) {
+      const hot = multiplier(streaks[who]);
+      FX.play(hot > 1 ? "combo" : "good");
+      FX.confetti(30 * hot);
+      FX.burst(hot > 1 ? `🔥 ×${hot}` : `+${gained}`, "good");
+    } else {
+      FX.play("bad");
+      FX.burst(picked < 0 ? "⏰" : game.lives === 0 ? "💀" : "❌", "bad");
+    }
+    const last = n + 1 >= list.length || game.lives === 0;
     result.replaceChildren(
       el("div", {className: "quizAnswer " + (win ? "win" : "lose")}, q.poster ? picture(q.poster, "", "") : "",
         el("div", {}, el("p", {className: "verdict", textContent: win ? streaks[who] > 2 ? `${streaks[who]} d'affilée !` : "Bien joué !"
             : picked < 0 ? "Temps écoulé." : "Raté."}),
-          el("b", {textContent: q.title}), q.detail ? el("p", {className: "mut small", textContent: q.detail}) : "")),
+          el("b", {textContent: q.title}), q.detail ? el("p", {className: "mut small", textContent: q.detail}) : "",
+          win ? el("p", {className: "quizGain", textContent: `+${gained} points`}) : "")),
       el("div", {className: "quizFoot"}, button(last ? "Voir le résultat" : "Question suivante", "wide pri",
         () => last ? quizEnd(game) : (game.n++, quizAsk(game)))));
     $("#sheet").scrollTo({top: $("#sheet").scrollHeight, behavior: "smooth"});
   }
-  quizSheet(el("div", {className: "quizTop"},
-      el("span", {textContent: `Question ${n + 1} sur ${list.length}`}),
+  quizSheet(el("div", {className: "quizTop"}, count,
       el("progress", {max: list.length, value: n + 1})),
     el("div", {className: "quizRow"}, chips, levelBadge(q.level)),
+    el("div", {className: "quizTools2"}, combo, joker),
     el("h3", {className: "quizPrompt", textContent: q.prompt}),
     media.node, clock, answerGrid(answers), result);
   media.start();
@@ -2823,38 +2898,52 @@ function quizAsk(game) {
   if (quiz.timer) {
     const limit = LEVELS[q.level].chrono + (q.videos ? 10 : 0), [bar, label] = clock.children;
     let left = limit;
-    const show = () => { bar.style.width = left / limit * 100 + "%"; label.textContent = left + " s"; };
+    const show = () => {
+      bar.style.width = left / limit * 100 + "%";
+      label.textContent = left + " s";
+      clock.classList.toggle("urgent", left <= 5);
+    };
     clock.hidden = false;
     show();
     quizClock = setInterval(() => {
       if (ticket !== quizTicket) return clearInterval(quizClock);
       left--;
       show();
-      if (left <= 0) answer(-1);
+      if (left <= 0) answer(-1); else if (left <= 5) FX.play("tick");
     }, 1000);
   }
 }
-function quizEnd({list, scores, found}) {
+function quizEnd({list, scores, hits, found, best, lives}) {
   stopMusic();
   stopClip();
-  const each = list.length / scores.length, top = Math.max(...scores);
-  const old = scores.length === 1 ? bestScore() : 0;
-  if (scores.length === 1) bestScore(scores[0]);
+  const alone = scores.length === 1, top = Math.max(...scores), each = list.length / scores.length;
+  const old = alone ? bestScore() : 0, before = rankOf(xp());
+  if (alone) bestScore(scores[0]);
+  const total = xp(alone ? scores[0] : top), up = rankOf(total) > before;
+  const record = alone && scores[0] > old;
   const winners = scores.map((s, i) => s === top ? i + 1 : 0).filter(Boolean);
   const ranking = scores.map((s, i) => ({s, i})).sort((a, b) => b.s - a.s);
-  quizSheet(el("h2", {className: "showHead", textContent: "Résultat"}),
-    el("p", {className: "quizWait", textContent: top === each ? "🏆" : top >= each / 2 ? "🎉" : "🍿"}),
-    el("p", {className: "quizScore", textContent: scores.length === 1 ? `${scores[0]} / ${each}`
-      : winners.length > 1 ? "Égalité !" : `Le joueur ${winners[0]} gagne !`}),
-    scores.length > 1 ? el("ol", {className: "quizRank"}, ...ranking.map(({s, i}) => el("li", {className: s === top ? "first" : ""},
-        el("span", {textContent: `${["🥇", "🥈", "🥉"][ranking.findIndex(r => r.s === s)] || "🎬"} Joueur ${i + 1}`}),
-        el("b", {textContent: `${s} / ${each}`}))))
-      : el("p", {className: "mut center", textContent: scores[0] > old ? "Nouveau record sur cet appareil." : `Record sur cet appareil : ${old} / ${each}.`}),
+  const big = el("p", {className: "quizScore"});
+  quizSheet(el("h2", {className: "showHead", textContent: lives === 0 ? "Partie terminée" : "Résultat"}),
+    el("p", {className: "quizWait", textContent: record || !alone ? "🏆" : hits[0] >= found.length / 2 ? "🎉" : "🍿"}), big,
+    alone ? el("p", {className: "center", textContent: `${hits[0]} bonne${hits[0] > 1 ? "s" : ""} réponse${hits[0] > 1 ? "s" : ""} sur ${lives == null ? each : found.length}` +
+        (best > 1 ? `, meilleure série : ${best}` : "")}) : "",
+    alone ? el("p", {className: "mut center", textContent: record ? "Nouveau record sur cet appareil !" : `Record à battre : ${old} points.`})
+      : el("ol", {className: "quizRank"}, ...ranking.map(({s, i}) => el("li", {className: s === top ? "first" : ""},
+        el("span", {textContent: `${["🥇", "🥈", "🥉"][ranking.findIndex(r => r.s === s)] || "🎬"} Joueur ${i + 1} (${hits[i]}/${each})`}),
+        el("b", {textContent: s})))),
+    rankCard(),
+    el("div", {className: "quizFoot two"}, button("Rejouer", "wide pri", guard(quizStart)), button("Changer de jeu", "wide", quizSetup)),
     el("h4", {textContent: "Les réponses"}),
     el("ul", {className: "quizRecap"}, ...found.map(({q, who, win}) => el("li", {},
       el("span", {className: win ? "ok" : "ko", textContent: win ? "✓" : "✗"}), el("span", {textContent: q.title}),
-      scores.length > 1 ? el("small", {className: "mut", textContent: "J" + (who + 1)}) : ""))),
-    el("div", {className: "quizFoot two"}, button("Rejouer", "wide pri", guard(quizStart)), button("Changer de jeu", "wide", quizSetup)));
+      alone ? "" : el("small", {className: "mut", textContent: "J" + (who + 1)})))));
+  if (alone) FX.climb(big, scores[0], scores[0] > 1 ? " points" : " point"); else big.textContent = winners.length > 1 ? "Égalité !" : `Le joueur ${winners[0]} gagne !`;
+  if (record || up || !alone) {
+    FX.play("win");
+    FX.confetti(120);
+    if (up) FX.burst("⭐ " + RANKS[rankOf(total)][1]);
+  }
 }
 
 /* apparence : choix propre à cet appareil, « auto » suit le téléphone */

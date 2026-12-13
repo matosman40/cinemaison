@@ -2,7 +2,7 @@
 // la page des joueurs : elle n'a besoin d'aucun mot de passe et ne voit que la partie en cours
 const root = document.querySelector("#play");
 const code = new URLSearchParams(location.search).get("code") || "";
-let me = null, drawn = "", timer = 0;
+let me = null, drawn = "", celebrated = "", timer = 0;
 try {
   const saved = JSON.parse(localStorage.getItem("pn_play"));
   if (saved && (!code || saved.code === code)) me = saved;
@@ -33,6 +33,7 @@ function join(message = "") {
     number, name, el("button", {className: "wide pri", textContent: "Rejoindre"}));
   form.onsubmit = async e => {
     e.preventDefault();
+    FX.unlock();
     try {
       const d = await call("/api/play/join", {code: number.value.trim(), name: name.value});
       me = {code: number.value.trim(), token: d.token};
@@ -51,6 +52,17 @@ function draw(d) {
   if (clock) clock.textContent = d.left == null ? "" : d.left + " s";
   if (key === drawn) return;
   drawn = key;
+  // une seule fête par question et par partie, même si l'affichage est redessiné
+  const moment = d.phase + d.n;
+  const fresh = moment !== celebrated;
+  celebrated = moment;
+  if (fresh && d.phase === "reveal") {
+    FX.play(d.win ? d.streak > 2 ? "combo" : "good" : "bad");
+    if (d.win) FX.confetti(70);
+    FX.burst(d.win ? d.streak > 2 ? `🔥 ×${d.streak >= 5 ? 3 : 2}` : `+${d.gained}` : "❌", d.win ? "good" : "bad");
+    navigator.vibrate?.(d.win ? [40, 40, 40] : 200);
+  }
+  if (fresh && d.phase === "end" && d.rank === 1) { FX.play("win"); FX.confetti(120); }
   const q = d.question;
   const head = el("div", {className: "playHead"}, el("b", {textContent: d.name}), el("span", {textContent: d.score + " pts"}));
   if (d.phase === "lobby")
@@ -67,6 +79,8 @@ function draw(d) {
       if (i === d.answer) b.classList.add("right"); else if (i === d.picked) b.classList.add("wrong");
     }
     b.onclick = async () => {
+      FX.unlock();
+      FX.play("tap");
       [...answers.children].forEach(x => x.disabled = true);
       b.classList.add("picked");
       try { await call("/api/play/answer", {...me, n: d.n, choice: i}); } catch (e) { drawn = ""; }
@@ -76,7 +90,8 @@ function draw(d) {
   const result = d.phase !== "reveal" ? el("p", {className: "playNote", textContent: d.picked != null ? "Réponse envoyée." : ""}) :
     el("div", {className: "quizAnswer " + (d.win ? "win" : "lose")}, el("div", {},
       el("p", {className: "verdict", textContent: d.win ? `Bravo ! +${d.gained}` : d.picked == null ? "Pas de réponse." : "Raté."}),
-      el("b", {textContent: d.title}), el("p", {className: "mut", textContent: `${d.rank}${d.rank === 1 ? "er" : "e"} sur ${d.players}`})));
+      el("b", {textContent: d.title}), d.streak > 1 ? el("p", {className: "quizGain", textContent: `🔥 ${d.streak} d'affilée`}) : "",
+      el("p", {className: "mut", textContent: `${d.rank}${d.rank === 1 ? "er" : "e"} sur ${d.players}`})));
   root.replaceChildren(head, el("p", {className: "playNote", textContent: `Question ${d.n + 1} sur ${d.total}`}),
     el("h2", {textContent: q.prompt}),
     q.emoji ? el("p", {className: "quizEmoji", textContent: q.emoji}) : "",

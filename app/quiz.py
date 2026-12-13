@@ -177,7 +177,7 @@ def cast_question(x, pool):
     if len(cast) < 3:
         return None
     return {"type": "cast", "prompt": f"Dans quel{'le' if x['kind'] == 'tv' else ''} {word(x['kind'])} jouent-ils ensemble ?",
-            "people": [{"name": p["name"], "photo": "https://image.tmdb.org/t/p/w185" + p["profile_path"]
+            "people": [{"name": p["name"], "photo": "https://image.tmdb.org/t/p/w342" + p["profile_path"]
                         if p.get("profile_path") else ""} for p in cast],
             **reveal(x), **choices(x["title"], [p["title"] for p in pool])}
 

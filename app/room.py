@@ -41,7 +41,9 @@ def _reveal(room):
         picked, after = p["pick"] if p["pick"] else (None, 0)
         p["win"] = picked == answer
         # 100 points par bonne réponse, et jusqu'à 100 de plus pour la rapidité
-        p["gained"] = 100 + max(0, round(100 * (1 - after / 30))) if p["win"] else 0
+        p["streak"] = p["streak"] + 1 if p["win"] else 0
+        factor = 3 if p["streak"] >= 5 else 2 if p["streak"] >= 3 else 1       # les séries multiplient les points
+        p["gained"] = (100 + max(0, round(100 * (1 - after / 30)))) * factor if p["win"] else 0
         p["score"] += p["gained"]
     _move(room, "reveal")
 
@@ -163,7 +165,7 @@ def join(body):
         if len(room["players"]) >= MAX_PLAYERS:
             raise RuntimeError("La partie est complète.")
         token = secrets.token_urlsafe(12)
-        room["players"][token] = {"name": name, "score": 0, "pick": None, "win": False, "gained": 0}
+        room["players"][token] = {"name": name, "score": 0, "streak": 0, "pick": None, "win": False, "gained": 0}
         return {"token": token}
 
 
@@ -182,7 +184,7 @@ def view(code, token):
         _tick(room)
         ranking = _ranking(room)
         out = {"phase": room["phase"], "n": room["n"], "total": len(room["questions"]), "left": _left(room),
-               "name": me["name"], "score": me["score"], "players": len(ranking),
+               "name": me["name"], "score": me["score"], "streak": me["streak"], "players": len(ranking),
                "rank": next(r["rank"] for r in ranking if r["name"] == me["name"])}
         if room["phase"] in ("question", "reveal"):
             q = room["questions"][room["n"]]

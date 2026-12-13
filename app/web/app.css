@@ -479,10 +479,6 @@ dialog.quizMode{height:100dvh;max-height:100dvh;border-radius:0;padding-top:env(
 .quizTools{display:flex;gap:6px;margin-top:8px}
 .quizTools button{flex:1;min-height:40px;padding:0 6px;font-size:13px}
 .quizText{margin:0;padding:16px;border-radius:16px;background:var(--raised);font-size:15px;line-height:1.5}
-.quizPeople{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center;font-size:13px;font-weight:600}
-.quizPeople .actor{display:flex;flex-direction:column;align-items:center;gap:6px;min-width:0}
-.quizPeople .face{width:100%;max-width:96px;aspect-ratio:1;border-radius:50%;overflow:hidden;display:grid;place-items:center;background:var(--raised);font-size:28px}
-.quizPeople .face img{width:100%;height:100%;object-fit:cover}
 .quizDisc{display:grid;place-items:center;padding:12px 16px;border-radius:20px;background:var(--raised)}
 .quizDisc button.play{margin:0;background:var(--surface)}
 .quizClock{display:flex;align-items:center;gap:8px;margin-top:12px;height:8px;border-radius:99px}
@@ -539,3 +535,53 @@ dialog.quizMode{height:100dvh;max-height:100dvh;border-radius:0;padding-top:env(
 .playNote{text-align:center;color:var(--mut)}
 .playClock{text-align:center;font-weight:800;color:var(--accent);min-height:1.4em;margin:8px 0 0}
 .answers .answer.picked{opacity:1;box-shadow:inset 0 0 0 3px var(--accent)}
+/* quiz : portraits, animations et effets */
+.quizPeople{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.quizPeople .actor{position:relative;display:block;width:auto;max-width:none;min-width:0;aspect-ratio:2/3;border-radius:14px;overflow:hidden;background:var(--raised);box-shadow:0 8px 22px #0006}
+.quizPeople .actor img{width:100%;height:100%;object-fit:cover;object-position:50% 20%}
+.quizPeople .actor .initial{display:grid;place-items:center;height:100%;font-size:44px;font-weight:750}
+.quizPeople .actor b{position:absolute;inset:auto 0 0;padding:22px 6px 7px;font-size:13px;line-height:1.2;text-align:center;color:#fff;background:linear-gradient(transparent,#000d 55%)}
+.quizPlayers span{transition:background-color .25s,color .25s}
+.quizCombo{font-weight:800;color:var(--accent);min-height:1.5em;margin:6px 0 0}
+.quizTools2{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.joker{min-height:36px;padding:0 14px;border-radius:99px;font-size:13px;background:var(--raised)}
+.answers .answer.gone{visibility:hidden}
+.quizGain{margin:2px 0 0;font-weight:800;color:var(--accent);font-size:17px}
+.xp{display:grid;gap:6px;margin-top:10px;padding:12px 14px;border-radius:16px;background:var(--raised)}
+.xp b{display:flex;justify-content:space-between;gap:8px}
+.xp progress{appearance:none;width:100%;height:8px;border:0;border-radius:99px;overflow:hidden;background:var(--surface)}
+.xp progress::-webkit-progress-bar{background:var(--surface)}
+.xp progress::-webkit-progress-value{background:var(--accent)}
+.xp progress::-moz-progress-bar{background:var(--accent)}
+.confetti{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:20}
+.confetti i{position:absolute;top:-16px;width:9px;height:14px;border-radius:2px;animation:fall 2s cubic-bezier(.25,.6,.5,1) both}
+@keyframes fall{to{transform:translate(var(--drift),105vh) rotate(var(--turn));opacity:.2}}
+.burst{position:fixed;left:0;right:0;top:40%;z-index:21;pointer-events:none;text-align:center;font-family:var(--display),system-ui,sans-serif;font-size:54px;font-weight:800;color:var(--accent);text-shadow:0 4px 18px #000b;animation:burst 1.05s both}
+.burst.count{font-size:96px;animation-duration:.65s}
+.burst.good{color:var(--ok)}.burst.bad{color:var(--bad)}
+@keyframes burst{0%{opacity:0;transform:scale(.3)}25%{opacity:1;transform:scale(1.15)}45%{transform:scale(1)}75%{opacity:1}100%{opacity:0;transform:translateY(-40px)}}
+.answers .answer{animation:slideUp .35s cubic-bezier(.2,.9,.3,1.3) backwards}
+.answers .answer:nth-child(2){animation-delay:.07s}.answers .answer:nth-child(3){animation-delay:.14s}
+.answers .answer:nth-child(4){animation-delay:.21s}.answers .answer:nth-child(5){animation-delay:.28s}.answers .answer:nth-child(6){animation-delay:.35s}
+@keyframes slideUp{from{opacity:0;transform:translateY(22px) scale(.95)}}
+.answers .answer.right{animation:pop .5s}
+.answers .answer.wrong{animation:shake .45s}
+@keyframes pop{35%{transform:scale(1.07)}}
+@keyframes shake{20%,60%{transform:translateX(-9px)}40%,80%{transform:translateX(9px)}}
+.quizPrompt,.quizEmoji,.quizText,.quizDisc,.quizShot,.quizStage{animation:popIn .4s cubic-bezier(.2,.9,.3,1.2) backwards}
+.quizPeople .actor{animation:flip .55s cubic-bezier(.2,.8,.3,1.2) backwards}
+.quizPeople .actor:nth-child(2){animation-delay:.12s}.quizPeople .actor:nth-child(3){animation-delay:.24s}
+@keyframes popIn{from{opacity:0;transform:scale(.85)}}
+@keyframes flip{from{opacity:0;transform:perspective(600px) rotateY(90deg)}}
+.quizRank li,.quizRecap li{animation:slideUp .4s backwards}
+.quizRank li:nth-child(2){animation-delay:.12s}.quizRank li:nth-child(3){animation-delay:.24s}.quizRank li:nth-child(n+4){animation-delay:.36s}
+.quizWait{animation:bob 1.6s ease-in-out infinite}
+@keyframes bob{50%{transform:translateY(-10px) rotate(6deg)}}
+.quizClock.urgent i{background:var(--bad)}
+.quizClock.urgent span{color:var(--bad);animation:beat 1s infinite}
+@keyframes beat{30%{transform:scale(1.35)}}
+dialog.hosting .quizPeople{max-width:min(100%,62vh)}
+@media (prefers-reduced-motion:reduce){
+  .answers .answer,.answers .answer.right,.answers .answer.wrong,.quizPrompt,.quizEmoji,.quizText,.quizDisc,.quizShot,.quizStage,
+  .quizPeople .actor,.quizRank li,.quizRecap li,.quizWait,.quizClock.urgent span,.burst{animation:none}
+}

@@ -49,7 +49,7 @@ if ENV_PASSWORD == "change-moi":
 PORT = int(os.environ.get("PORT", "8787"))
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 PUBLIC = {"/icon.png": "image/png", "/manifest.json": "application/manifest+json",
-          "/app.css": "text/css", "/app.js": "text/javascript", "/qr.js": "text/javascript",
+          "/app.css": "text/css", "/app.js": "text/javascript", "/qr.js": "text/javascript", "/fx.js": "text/javascript",
           "/play.js": "text/javascript", "/font.woff2": "font/woff2"}
 # aucune ressource externe en dehors des images
 CSP = ("default-src 'self'; img-src 'self' https: data:; object-src 'none'; "
